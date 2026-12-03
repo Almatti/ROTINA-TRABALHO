@@ -1,14 +1,14 @@
 import type { Area, EtapaFunil, FormatoPost, Prioridade, StatusPost, TaskStatus } from '../data/types';
 
 export const AREAS: Record<Area, { label: string; cor: string }> = {
-  marketing: { label: 'Marketing', cor: '#2f7d6d' },
-  social: { label: 'Social media', cor: '#c2557a' },
+  marketing: { label: 'Marketing', cor: '#6c4fd8' },
+  social: { label: 'Social media', cor: '#d9558f' },
   trade: { label: 'Trade', cor: '#c77d22' },
-  design: { label: 'Design', cor: '#6b5bc4' },
-  branding: { label: 'Branding', cor: '#3b6fb6' },
-  comercial: { label: 'Comercial', cor: '#4d8a2f' },
+  design: { label: 'Design', cor: '#9b6bff' },
+  branding: { label: 'Branding', cor: '#4f7be0' },
+  comercial: { label: 'Comercial', cor: '#2f9e6e' },
   contabil: { label: 'Contábil', cor: '#7a6a58' },
-  pessoal: { label: 'Pessoal', cor: '#8a8a8a' },
+  pessoal: { label: 'Pessoal', cor: '#8c86a3' },
 };
 
 export const PRIORIDADES: Record<Prioridade, { label: string; cor: string }> = {

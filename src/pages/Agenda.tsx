@@ -27,7 +27,7 @@ export function useAgendaItens() {
   return useMemo(() => {
     const out: Item[] = [];
     eventos.forEach((e) => out.push({ id: e.id, data: e.data, hora: e.hora, titulo: e.titulo, cor: TIPOS_EVENTO[e.tipo].cor, tipo: 'evento', ref: e }));
-    tarefas.filter((t) => t.prazo && t.status !== 'feito').forEach((t) => out.push({ id: t.id, data: t.prazo!, hora: t.hora, titulo: '☐ ' + t.titulo, cor: '#1f6f5c', tipo: 'tarefa', ref: t }));
+    tarefas.filter((t) => t.prazo && t.status !== 'feito').forEach((t) => out.push({ id: t.id, data: t.prazo!, hora: t.hora, titulo: '☐ ' + t.titulo, cor: '#6c4fd8', tipo: 'tarefa', ref: t }));
     posts.filter((p) => p.data).forEach((p) => out.push({ id: p.id, data: p.data!, hora: p.hora, titulo: `📱 ${FORMATOS[p.formato]}: ${p.titulo}`, cor: '#c2557a', tipo: 'post', ref: p }));
     lanc.filter((l) => !l.pago && l.vencimento).forEach((l) =>
       out.push({ id: l.id, data: l.vencimento!, titulo: `${l.tipo === 'despesa' ? '💸 Pagar' : '💰 Receber'}: ${l.descricao} (${brl(l.valor)})`, cor: l.tipo === 'despesa' ? '#c23b3b' : '#3f8a35', tipo: 'conta', ref: l }),

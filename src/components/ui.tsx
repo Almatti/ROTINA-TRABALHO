@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, File as FileIcon, Paperclip, Plus, Trash2, X, Send, Download } from 'lucide-react';
-import { deleteFile, fileUrl, saveFile, uid, nowIso } from '../data/store';
+import { Check, File as FileIcon, Paperclip, Plus, Trash2, X, Send, Download, Moon, Sun } from 'lucide-react';
+import { deleteFile, fileUrl, saveFile, uid, nowIso, setConfig, useConfig } from '../data/store';
 import type { CheckItem, Comment, FileRef } from '../data/types';
 import { fileSize, fmtDateTime, parseNum } from '../lib/format';
 
@@ -375,5 +375,22 @@ export function Bars({ data, height = 160, format = (n: number) => String(n) }: 
         </div>
       ))}
     </div>
+  );
+}
+
+/** Botão que alterna entre modo claro e escuro. */
+export function ThemeToggle() {
+  const cfg = useConfig();
+  const sistemaEscuro = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const escuro = cfg.tema === 'escuro' || (cfg.tema === 'auto' && sistemaEscuro);
+  return (
+    <button
+      className="theme-btn"
+      onClick={() => setConfig({ tema: escuro ? 'claro' : 'escuro' })}
+      aria-label={escuro ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
+      title={escuro ? 'Modo claro' : 'Modo escuro'}
+    >
+      {escuro ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
   );
 }
