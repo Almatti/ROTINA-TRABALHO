@@ -38,7 +38,7 @@ const emDias = (n: number) => {
 export function seedData(): Partial<Collections> {
   return {
     produtos: [
-      ['Amstel', 10.95, 17], ['Heineken', 15.1, 20], ['Brahma', 13.1, 19], ['Antarctica', 13.1, 19],
+      ['Amstel', 10.95, 17], ['Heineken', 15.1, 22], ['Brahma', 13.1, 19], ['Antarctica', 13.1, 19],
       ['JK Brasser', 4.8, 12], ['JK Gold', 6, 12], ['Vinho Brasser', 7.9, 16],
       ['Vinho Branco/Rosé Brasser', 6.5, 17], ['JK IPA', 6.11, 16], ['JK Black', 4.9, 14],
     ].map(([nome, custo, preco], i) => ({ ...base('p' + i), nome: nome as string, unidade: 'litro', custo: custo as number, preco: preco as number })),
