@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import { AlertTriangle, ArrowRight, Check } from 'lucide-react';
+import { useCol, useConfig } from '../data/store';
+import type { Evento, Tarefa } from '../data/types';
+import { FORMATOS, STATUS_POST } from '../lib/constants';
+import { addDays, brl, diffDays, fmtDateLong, monthKey, pct, relDay, startOfWeek, today } from '../lib/format';
+import { Badge, Card, Progress, Stat } from '../components/ui';
+import { TaskModal, TaskRow } from './Tarefas';
+import { rotinaNoDia, toggleRotina } from './Rotina';
+import { EventoModal, useAgendaItens } from './Agenda';
+
+function saudacao() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+}
+
+const Ver = ({ to, children = 'Ver tudo' }: { to: string; children?: string }) => (
+  <a href={`#/${to}`} className="btn small">
+    {children} <ArrowRight size={14} />
+  </a>
+);
+
+export default function Inicio() {
+  const cfg = useConfig();
+  const tarefas = useCol('tarefas');
+  const rotinas = useCol('rotinas');
+  const posts = useCol('postagens');
+  const contatos = useCol('contatos');
+  const lancs = useCol('lancamentos');
+  const projetos = useCol('projetos');
+  const focos = useCol('focos');
+  const agenda = useAgendaItens();
+  const [task, setTask] = useState<Tarefa | null>(null);
+  const [ev, setEv] = useState<Evento | null>(null);
+
+  const hoje = today();
+  const pendentesHoje = tarefas.filter((t) => t.status !== 'feito' && t.prazo && t.prazo <= hoje).sort((a, b) => a.prazo!.localeCompare(b.prazo!));
+  const rotHoje = rotinas.filter((r) => rotinaNoDia(r, hoje));
+  const rotFeitas = rotHoje.filter((r) => r.feitos.includes(hoje)).length;
+  const compromissos = agenda.filter((i) => (i.tipo === 'evento' || i.tipo === 'etapa') && i.data >= hoje && diffDays(i.data, hoje) <= 7).sort((a, b) => a.data.localeCompare(b.data));
+  const postsSemana = posts.filter((p) => p.data && p.data >= hoje && diffDays(p.data, hoje) <= 7 && p.status !== 'publicado').sort((a, b) => a.data!.localeCompare(b.data!));
+  const retornos = contatos.filter((c) => c.proximoContato && c.proximoContato <= hoje && !['fechado', 'perdido'].includes(c.etapa));
+  const contas = lancs.filter((l) => !l.pago && (l.vencimento ?? l.data) <= addDays(hoje, 7)).sort((a, b) => (a.vencimento ?? a.data).localeCompare(b.vencimento ?? b.data));
+  const aprovs = projetos.flatMap((p) => p.aprovacoes.filter((a) => a.status === 'pendente').map((a) => ({ ...a, projeto: p })));
+  const foco = focos.find((f) => f.semana === startOfWeek());
+
+  const mes = monthKey();
+  const doMes = lancs.filter((l) => l.pago && (l.dataPagamento ?? l.data).startsWith(mes));
+  const entr = doMes.filter((l) => l.tipo === 'receita').reduce((s, l) => s + l.valor, 0);
+  const said = doMes.filter((l) => l.tipo === 'despesa').reduce((s, l) => s + l.valor, 0);
+  const fatAno = lancs.filter((l) => l.tipo === 'receita' && l.data.startsWith(hoje.slice(0, 4))).reduce((s, l) => s + l.valor, 0);
+  const usoMei = (fatAno / cfg.limiteMei) * 100;
+  const semBackup = !cfg.ultimoBackup || diffDays(hoje, cfg.ultimoBackup.slice(0, 10)) > 7;
+
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <h1>
+            {saudacao()}, {cfg.nomeUsuaria}!
+          </h1>
+          <p className="muted">
+            {fmtDateLong(hoje)}
+          </p>
+        </div>
+      </header>
+
+      <div className="col gap">
+        {usoMei >= 80 && (
+          <a href="#/contabil" className="alert danger" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <AlertTriangle size={18} />
+            <span>
+              Faturamento do ano em <b>{pct(usoMei, 0)}</b> do limite do MEI. Toque para ver.
+            </span>
+          </a>
+        )}
+        {semBackup && (lancs.length > 0 || tarefas.length > 3) && (
+          <a href="#/config" className="alert" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <AlertTriangle size={18} />
+            <span>Seus dados ficam só neste aparelho. Faça um backup (leva 10 segundos).</span>
+          </a>
+        )}
+
+        <div className="grid grid-4">
+          <Stat label="Tarefas para hoje" value={pendentesHoje.length} hint={pendentesHoje.filter((t) => t.prazo! < hoje).length + ' atrasadas'} tone={pendentesHoje.some((t) => t.prazo! < hoje) ? 'alerta' : undefined} />
+          <Stat label="Rotina de hoje" value={`${rotFeitas}/${rotHoje.length}`} />
+          <Stat label="Entrou no mês" value={brl(entr)} hint={`Saiu ${brl(said)}`} />
+          <Stat label="Sobrou no mês" value={brl(entr - said)} tone={entr - said >= 0 ? 'bom' : 'ruim'} />
+        </div>
+
+        <div className="grid grid-2">
+          <Card title="Fazer hoje" actions={<Ver to="tarefas" />}>
+            {pendentesHoje.length === 0 && <p className="muted">Nenhuma tarefa para hoje. 🎉</p>}
+            {pendentesHoje.slice(0, 8).map((t) => (
+              <TaskRow key={t.id} t={t} onOpen={setTask} />
+            ))}
+          </Card>
+
+          <Card title="Rotina de hoje" actions={<Ver to="rotina" />}>
+            <div className="row gap-s small muted mb">
+              <Progress value={rotHoje.length ? (rotFeitas / rotHoje.length) * 100 : 0} />
+            </div>
+            {rotHoje.map((r) => {
+              const ok = r.feitos.includes(hoje);
+              return (
+                <div key={r.id} className={`task ${ok ? 'done' : ''}`}>
+                  <button className={`check round ${ok ? 'on' : ''}`} onClick={() => toggleRotina(r, hoje)} aria-label="Feito">
+                    {ok && <Check size={14} />}
+                  </button>
+                  <div className="task-body" onClick={() => toggleRotina(r, hoje)}>
+                    <span className="task-title">{r.titulo}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        </div>
+
+        {foco && foco.prioridades.length > 0 && (
+          <Card title="Foco da semana" actions={<Ver to="rotina">Editar</Ver>}>
+            {foco.prioridades.map((p) => (
+              <div key={p.id} className={`row gap-s ${p.done ? 'strike' : ''}`} style={{ padding: '4px 0' }}>
+                {p.done ? '✓' : '•'} {p.text}
+              </div>
+            ))}
+          </Card>
+        )}
+
+        <div className="grid grid-3">
+          <Card title="Próximos 7 dias" actions={<Ver to="agenda" />}>
+            {compromissos.length === 0 && <p className="muted small">Nenhum compromisso.</p>}
+            <div className="list">
+              {compromissos.slice(0, 6).map((i) => (
+                <div key={i.tipo + i.id} className="list-item click" onClick={() => (i.tipo === 'evento' ? setEv(i.ref as Evento) : (location.hash = '/agenda'))}>
+                  <span className="dot" style={{ background: i.cor }} />
+                  <span className="grow ellipsis">{i.titulo}</span>
+                  <small className="muted">
+                    {relDay(i.data)}
+                    {i.hora ? ' ' + i.hora : ''}
+                  </small>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card title="Postagens da semana" actions={<Ver to="postagens" />}>
+            {postsSemana.length === 0 && <p className="muted small">Nada programado. Que tal planejar?</p>}
+            <div className="list">
+              {postsSemana.slice(0, 6).map((p) => (
+                <a key={p.id} href="#/postagens" className="list-item click" style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <span className="grow ellipsis">
+                    {FORMATOS[p.formato]}: {p.titulo || 'Sem título'}
+                  </span>
+                  <Badge cor={STATUS_POST[p.status].cor}>{relDay(p.data)}</Badge>
+                </a>
+              ))}
+            </div>
+          </Card>
+
+          <Card title="Pendências" actions={<Ver to="contabil">Financeiro</Ver>}>
+            <div className="list">
+              {contas.slice(0, 4).map((l) => (
+                <a key={l.id} href="#/contabil" className="list-item click" style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <span className="grow ellipsis">
+                    {l.tipo === 'despesa' ? '💸' : '💰'} {l.descricao}
+                  </span>
+                  <small className={(l.vencimento ?? l.data) < hoje ? 'bad' : 'muted'}>
+                    {brl(l.valor)} · {relDay(l.vencimento ?? l.data)}
+                  </small>
+                </a>
+              ))}
+              {retornos.slice(0, 4).map((c) => (
+                <a key={c.id} href="#/crm" className="list-item click" style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <span className="grow ellipsis">📞 Retornar {c.nome || c.empresa}</span>
+                  <small className="muted">{relDay(c.proximoContato)}</small>
+                </a>
+              ))}
+              {aprovs.slice(0, 4).map((a) => (
+                <a key={a.id} href={`#/projetos/${a.projeto.id}`} className="list-item click" style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <span className="grow ellipsis">✍️ Aprovação: {a.titulo || 'sem título'}</span>
+                  <small className="muted">{a.responsavel}</small>
+                </a>
+              ))}
+              {contas.length + retornos.length + aprovs.length === 0 && <p className="muted small">Nada pendente.</p>}
+            </div>
+          </Card>
+        </div>
+      </div>
+      <TaskModal task={task} onClose={() => setTask(null)} />
+      <EventoModal ev={ev} onClose={() => setEv(null)} />
+    </>
+  );
+}
