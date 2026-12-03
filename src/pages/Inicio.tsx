@@ -4,7 +4,7 @@ import { useCol, useConfig } from '../data/store';
 import type { Evento, Tarefa } from '../data/types';
 import { FORMATOS, STATUS_POST } from '../lib/constants';
 import { addDays, brl, diffDays, fmtDateLong, monthKey, pct, relDay, startOfWeek, today } from '../lib/format';
-import { Badge, Card, Progress, Stat } from '../components/ui';
+import { Badge, Card, Progress, Stat, ThemeToggle } from '../components/ui';
 import { TaskModal, TaskRow } from './Tarefas';
 import { rotinaNoDia, toggleRotina } from './Rotina';
 import { EventoModal, useAgendaItens } from './Agenda';
@@ -13,6 +13,14 @@ function saudacao() {
   const h = new Date().getHours();
   return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
 }
+
+const StatDestaque = ({ label, value, hint }: { label: string; value: number; hint: string; tone?: string }) => (
+  <div className="stat destaque">
+    <span className="stat-label">{label}</span>
+    <strong className="stat-value">{value}</strong>
+    <span className="stat-hint">{hint}</span>
+  </div>
+);
 
 const Ver = ({ to, children = 'Ver tudo' }: { to: string; children?: string }) => (
   <a href={`#/${to}`} className="btn small">
@@ -54,16 +62,27 @@ export default function Inicio() {
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1>
-            {saudacao()}, {cfg.nomeUsuaria}!
-          </h1>
-          <p className="muted">
-            {fmtDateLong(hoje)}
-          </p>
+      <section className="hero mb">
+        <div className="hero-top">
+          <small>{fmtDateLong(hoje)}</small>
+          <ThemeToggle />
         </div>
-      </header>
+        <h1>
+          {saudacao()}, {cfg.nomeUsuaria}!
+        </h1>
+        <p>
+          {pendentesHoje.length
+            ? `Você tem ${pendentesHoje.length} tarefa${pendentesHoje.length > 1 ? 's' : ''} para hoje. Uma de cada vez.`
+            : 'Nada pendente para hoje. Bom momento para planejar.'}
+        </p>
+        <div className="hero-pills">
+          <a href="#/tarefas">Tarefas</a>
+          <a href="#/postagens">Postagens</a>
+          <a href="#/simulador">Simulador</a>
+          <a href="#/crm">Clientes</a>
+          <a href="#/contabil">Contábil</a>
+        </div>
+      </section>
 
       <div className="col gap">
         {usoMei >= 80 && (
@@ -82,7 +101,7 @@ export default function Inicio() {
         )}
 
         <div className="grid grid-4">
-          <Stat label="Tarefas para hoje" value={pendentesHoje.length} hint={pendentesHoje.filter((t) => t.prazo! < hoje).length + ' atrasadas'} tone={pendentesHoje.some((t) => t.prazo! < hoje) ? 'alerta' : undefined} />
+          <StatDestaque label="Tarefas para hoje" value={pendentesHoje.length} hint={pendentesHoje.filter((t) => t.prazo! < hoje).length + ' atrasadas'} tone={pendentesHoje.some((t) => t.prazo! < hoje) ? 'alerta' : undefined} />
           <Stat label="Rotina de hoje" value={`${rotFeitas}/${rotHoje.length}`} />
           <Stat label="Entrou no mês" value={brl(entr)} hint={`Saiu ${brl(said)}`} />
           <Stat label="Sobrou no mês" value={brl(entr - said)} tone={entr - said >= 0 ? 'bom' : 'ruim'} />

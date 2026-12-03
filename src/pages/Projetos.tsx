@@ -16,7 +16,7 @@ export const STATUS_PROJ: Record<Projeto['status'], string> = {
 
 export function novoProjeto(): Omit<Projeto, 'id' | 'createdAt' | 'updatedAt'> {
   return {
-    nome: 'Novo projeto', area: 'marketing', status: 'planejamento', cliente: '', descricao: '', cor: '#2f7d6d',
+    nome: 'Novo projeto', area: 'marketing', status: 'planejamento', cliente: '', descricao: '', cor: '#6c4fd8',
     metas: [], etapas: [], checklist: [], aprovacoes: [], links: [], anexos: [], comentarios: [],
     branding: { paleta: [], fontes: [], elementos: [], fotos: [], tomDeVoz: '', regras: '' },
   };

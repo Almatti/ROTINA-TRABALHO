@@ -51,9 +51,9 @@ function imprimir(o: Orcamento) {
   const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
   w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Orçamento ${o.numero}</title>
   <style>body{font-family:Inter,Arial,sans-serif;color:#1d1f1e;max-width:760px;margin:32px auto;padding:0 20px}h1{margin:0;font-size:22px}
-  .top{display:flex;justify-content:space-between;border-bottom:3px solid #1f6f5c;padding-bottom:12px;margin-bottom:18px}
+  .top{display:flex;justify-content:space-between;border-bottom:3px solid #6c4fd8;padding-bottom:12px;margin-bottom:18px}
   table{width:100%;border-collapse:collapse;margin:18px 0}th,td{padding:8px;border-bottom:1px solid #ddd;text-align:left}th{font-size:12px;text-transform:uppercase;color:#666}
-  .n{text-align:right}.tot td{font-weight:700;font-size:16px;border-top:2px solid #1f6f5c}small{color:#666}.box{background:#f4f3ef;padding:12px;border-radius:8px;margin-top:12px;white-space:pre-wrap}</style></head><body>
+  .n{text-align:right}.tot td{font-weight:700;font-size:16px;border-top:2px solid #6c4fd8}small{color:#666}.box{background:#f4f3ef;padding:12px;border-radius:8px;margin-top:12px;white-space:pre-wrap}</style></head><body>
   <div class="top"><div><h1>${esc(cfg.empresa)}</h1><small>Orçamento nº ${o.numero}</small></div><div class="n"><small>Data: ${fmtDate(o.data)}<br>Válido até: ${fmtDate(o.validade)}</small></div></div>
   <p><b>Cliente:</b> ${esc(o.clienteNome || '—')}<br><b>Referente a:</b> ${esc(o.titulo || '—')}</p>
   <table><thead><tr><th>Descrição</th><th class="n">Qtd</th><th class="n">Valor unit.</th><th class="n">Total</th></tr></thead><tbody>

@@ -4,7 +4,7 @@ import {
   BookMarked, StickyNote, Calculator, FileText, Wrench, Settings, Menu, Plus, X,
 } from 'lucide-react';
 import { useConfig } from './data/store';
-import { ToastHost } from './components/ui';
+import { ThemeToggle, ToastHost } from './components/ui';
 import { QuickAdd } from './components/QuickAdd';
 import Inicio from './pages/Inicio';
 import Tarefas from './pages/Tarefas';
@@ -87,6 +87,7 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', cfg.tema === 'escuro' ? '#110a22' : '#6c4fd8');
     if (cfg.tema === 'auto') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', cfg.tema === 'escuro' ? 'dark' : 'light');
   }, [cfg.tema]);
@@ -123,6 +124,9 @@ export default function App() {
             <strong>Painel 360</strong>
             <small>{cfg.empresa}</small>
           </div>
+          <span style={{ marginLeft: 'auto' }}>
+            <ThemeToggle />
+          </span>
           <button className="icon-btn only-mobile" onClick={() => setMenu(false)} aria-label="Fechar menu">
             <X size={20} />
           </button>

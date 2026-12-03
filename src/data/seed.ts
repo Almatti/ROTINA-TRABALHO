@@ -117,7 +117,7 @@ export function seedData(): Partial<Collections> {
         prazo: emDias(25),
         descricao:
           'Projeto de exemplo para você ver como funciona. Pode editar ou apagar. Objetivo: aumentar pedidos para confraternizações, Natal e Réveillon.',
-        cor: '#2f7d6d',
+        cor: '#6c4fd8',
         metas: [
           { id: 'm1', titulo: 'Orçamentos de eventos', atual: 0, alvo: 20, unidade: 'orçamentos' },
           { id: 'm2', titulo: 'Publicações da campanha', atual: 0, alvo: 12, unidade: 'posts' },

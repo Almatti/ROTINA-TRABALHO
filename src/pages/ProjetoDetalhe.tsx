@@ -364,7 +364,7 @@ export function BrandingEditor({ b, onChange }: { b: Branding; onChange: (b: Bra
       <div className="card">
         <div className="card-head">
           <h2>Paleta de cores</h2>
-          <button className="btn small" onClick={() => up({ paleta: [...b.paleta, { id: uid(), hex: '#1f6f5c', nome: '' }] })}>
+          <button className="btn small" onClick={() => up({ paleta: [...b.paleta, { id: uid(), hex: '#6c4fd8', nome: '' }] })}>
             <Plus size={14} /> Cor
           </button>
         </div>
