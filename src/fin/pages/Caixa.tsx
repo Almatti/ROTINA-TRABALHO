@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Lock, LockOpen, Plus, Trash2, Printer, Send, AlertTriangle } from 'lucide-react';
 import { Field, Modal, NumInput, Tabs } from '../../components/ui';
-import { addDays, brl, fmtDateLong, parseDate, today, fmtDateTime } from '../../lib/format';
+import { addDays, brl, fmtDateLong, parseDate, today, fmtDateTime, downloadBlob, hospedadoNoClaude } from '../../lib/format';
 import { atualizar, criar, excluir, log, setFinConfig, uid, usuarioAtual, useEmp, useEmpresaAtiva, useFinConfig } from '../db';
 import { CLASSE_SAIDA, isDinheiro, r2, resumoCaixa } from '../calc';
 import { lancarCaixaNoFinanceiro } from '../ops';
@@ -506,8 +506,11 @@ export function imprimirCaixa(c: Caixa, empresa: string, _formas: string[]) {
   <h3>Entradas</h3><table><tr><th>Hora</th><th>Descrição</th><th>Forma</th><th>Valor</th></tr>${linhas('entrada')}</table>
   <h3>Saídas</h3><table><tr><th>Hora</th><th>Descrição</th><th>Forma</th><th>Valor</th></tr>${linhas('saida')}</table>
   <script>window.onload=()=>window.print()</script></body></html>`;
-  const w = window.open('', '_blank');
-  if (!w) return toast('Permita pop-ups para imprimir');
+  const w = hospedadoNoClaude() ? null : window.open('', '_blank');
+  if (!w) {
+    downloadBlob(new Blob([html], { type: 'text/html' }), `caixa-${c.data}.html`);
+    return toast('Abra o arquivo salvo no navegador para imprimir ou salvar em PDF');
+  }
   w.document.write(html);
   w.document.close();
 }

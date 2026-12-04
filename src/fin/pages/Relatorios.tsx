@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Printer, Download } from 'lucide-react';
 import { Field } from '../../components/ui';
-import { addDays, brl, downloadBlob, fmtMonth, toCsv, today, monthKey } from '../../lib/format';
+import { addDays, brl, downloadBlob, fmtMonth, toCsv, today, monthKey, hospedadoNoClaude } from '../../lib/format';
+
+/** Imprime o relatório. Hospedado no Claude (sem impressão), salva um HTML pronto para imprimir/salvar em PDF. */
+function imprimir() {
+  const el = document.querySelector('article.report');
+  if (!hospedadoNoClaude() || !el) return window.print();
+  const css = 'body{font:13px Inter,Arial,sans-serif;padding:24px;color:#111;background:#fff}h2{margin:2px 0 0;font-size:18px}small{display:block;color:#666}.report-head{display:flex;justify-content:space-between;border-bottom:2px solid #E85002;padding-bottom:8px;margin-bottom:8px}.report-head .r{text-align:right}table{width:100%;border-collapse:collapse;margin:8px 0}td,th{border-bottom:1px solid #ddd;padding:5px;text-align:left}th.r,td.r{text-align:right}.small,.muted{color:#666;font-size:12px}svg{max-width:100%}';
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${document.title}</title><style>${css}</style></head><body>${el.outerHTML}<script>window.onload=()=>window.print()<\/script></body></html>`;
+  downloadBlob(new Blob([html], { type: 'text/html' }), `relatorio-${today()}.html`);
+}
 import { getState, log, useEmp, useEmpresaAtiva } from '../db';
 import { NATUREZA_LABEL, NAO_OPERACIONAL, movimentosConta, noPeriodo, porMes, previsto, r2, realizado, restante, resumoCaixa, saldoConta, statusDe, STATUS_INFO, valorPago, type Periodo } from '../calc';
 import { useLookups } from '../hooks';
@@ -236,7 +245,7 @@ export default function Relatorios() {
         </div>
         <div className="mt-xs"><PeriodoFiltro p={per} presets={['hoje', 'mes', 'mes_anterior', 'ano', 'personalizado']} /></div>
         <div className="row gap-s mt">
-          <button className="btn primary" onClick={() => { log('exportar', 'Relatório', rel, `Imprimiu/salvou PDF: ${RELS[rel]} (${fmtPeriodo(p)})`); window.print(); }}><Printer size={16} /> Imprimir / salvar PDF</button>
+          <button className="btn primary" onClick={() => { log('exportar', 'Relatório', rel, `Imprimiu/salvou PDF: ${RELS[rel]} (${fmtPeriodo(p)})`); imprimir(); }}><Printer size={16} /> Imprimir / salvar PDF</button>
           <button className="btn" onClick={csv}><Download size={16} /> CSV</button>
         </div>
       </div>

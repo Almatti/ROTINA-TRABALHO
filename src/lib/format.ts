@@ -79,7 +79,43 @@ export const parseNum = (s: string) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+type DownloadsApi = { save: (r: { filename: string; data: Blob }) => Promise<unknown> };
+const PERMITIDAS = /\.(txt|json|md|csv|html|pdf|zip|png|jpg|jpeg|svg|xlsx|docx)$/i;
+let downloadsApi: Promise<DownloadsApi | null> | null = null;
+function claudeDownloads() {
+  const c = (window as unknown as { claude?: { use: (n: string) => Promise<unknown> } }).claude;
+  if (!c?.use) return null;
+  downloadsApi ??= c.use('downloads').then((d) => (d as DownloadsApi) ?? null).catch(() => null);
+  return downloadsApi;
+}
+
+/** Verdadeiro quando a página roda hospedada no Claude (impressão e pop-ups bloqueados). */
+export const hospedadoNoClaude = () => !!(window as unknown as { claude?: unknown }).claude;
+
+/** Salva um arquivo. Quando a página roda hospedada no Claude, usa o salvamento da plataforma. */
 export function downloadBlob(blob: Blob, name: string) {
+  const api = claudeDownloads();
+  if (api) {
+    // Extensões fora da lista da plataforma (ex.: .ofx) saem como .txt; basta renomear.
+    const filename = PERMITIDAS.test(name) ? name : name + '.txt';
+    void api.then(async (d) => {
+      if (!d) return salvarDireto(blob, name);
+      try {
+        await d.save({ filename, data: blob });
+        if (filename !== name) notificar(`Arquivo salvo como “${filename}”. Renomeie para “${name}” antes de usar.`);
+      } catch (e) {
+        const code = (e as { code?: string })?.code;
+        if (code !== 'declined') notificar('Não foi possível salvar o arquivo nesta visualização.');
+      }
+    });
+    return;
+  }
+  salvarDireto(blob, name);
+}
+function notificar(m: string) {
+  window.dispatchEvent(new CustomEvent('app-toast', { detail: m }));
+}
+function salvarDireto(blob: Blob, name: string) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

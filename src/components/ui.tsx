@@ -11,13 +11,17 @@ export function ToastHost() {
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
     let t: number;
-    toastFn = (m) => {
+    const mostrar = (m: string, ms = 2200) => {
       setMsg(m);
       clearTimeout(t);
-      t = window.setTimeout(() => setMsg(null), 2200);
+      t = window.setTimeout(() => setMsg(null), ms);
     };
+    toastFn = (m) => mostrar(m);
+    const onEvt = (e: Event) => mostrar(String((e as CustomEvent).detail), 6000);
+    window.addEventListener('app-toast', onEvt);
     return () => {
       toastFn = null;
+      window.removeEventListener('app-toast', onEvt);
     };
   }, []);
   return msg ? <div className="toast" role="status">{msg}</div> : null;
