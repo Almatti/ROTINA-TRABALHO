@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Home, CheckSquare, FolderKanban, CalendarDays, Repeat, Megaphone, Instagram, Users, BarChart3,
-  BookMarked, StickyNote, Target, ClipboardList, Calculator, FileText, Wrench, Settings, Menu, Plus, X,
+  BookMarked, StickyNote, Target, ClipboardList, Calculator, FileText, Wrench, Settings, Menu, Plus, X, Building2,
 } from 'lucide-react';
 import { useConfig } from './data/store';
 import { ThemeToggle, ToastHost } from './components/ui';
@@ -24,6 +24,7 @@ import Ferramentas from './pages/Ferramentas';
 import Config from './pages/Config';
 import Leads from './pages/Leads';
 import BriefingPage from './pages/Briefing';
+import FinApp from './fin/FinApp';
 
 type NavItem = { path: string; label: string; icon: ReactNode };
 const NAV: { grupo: string; itens: NavItem[] }[] = [
@@ -58,6 +59,7 @@ const NAV: { grupo: string; itens: NavItem[] }[] = [
   {
     grupo: 'Dinheiro',
     itens: [
+      { path: 'fin', label: 'Gestão Financeira', icon: <Building2 size={18} /> },
       { path: 'contabil', label: 'Contábil', icon: <Calculator size={18} /> },
       { path: 'orcamentos', label: 'Orçamentos', icon: <FileText size={18} /> },
       { path: 'ferramentas', label: 'Ferramentas', icon: <Wrench size={18} /> },
@@ -97,6 +99,8 @@ export default function App() {
   }, [cfg.tema]);
 
   useEffect(() => setMenu(false), [route]);
+
+  if (section === 'fin') return <FinApp sub={param ?? ''} />;
 
   let page: ReactNode;
   switch (section) {

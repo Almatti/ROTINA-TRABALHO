@@ -35,3 +35,17 @@ npm install
 npm run dev      # desenvolvimento
 npm run build    # gera a pasta dist/
 ```
+
+## Gestão Financeira multiempresa (`#/fin`)
+
+Módulo completo acessível pelo item **Gestão Financeira** no menu do Painel 360 (ou em `#/fin/painel`).
+Cada empresa é um ambiente isolado; a empresa ativa aparece em todas as telas.
+
+- **Seções:** painel, financeiro (lançamentos, parcelas, recorrências, baixas parciais, histórico), caixa diário,
+  contas/carteiras, contas a pagar/receber, fornecedores, freelancers (diárias), produtos, fiscal, marketing,
+  investimentos (capital de giro, pró-labore/retiradas), estratégia/tarefas, relatórios, conversor PDF → OFX e configurações.
+- **Dados:** ficam no navegador (IndexedDB `gestaofin`). Faça backup em Configurações → Backup.
+- **Integrações:** a consulta de CNPJ usa a BrasilAPI (precisa de internet) e sempre mostra os dados para revisão antes de salvar.
+- **Limites:** o conversor lê PDFs com texto (sem OCR para extratos escaneados) e exige revisão humana;
+  a exportação em PDF dos relatórios usa a impressão do navegador; o PIN é um bloqueio local deste aparelho.
+- **Exemplo:** "Ver com dados de exemplo" cria a empresa **[EXEMPLO] Demonstração**, com dados fictícios, que pode ser apagada.

@@ -21,12 +21,11 @@ export interface StorageAdapter {
   clearAll(): Promise<void>;
 }
 
-const DB_NAME = 'painel360';
 const DB_VERSION = 1;
 
-function openDb(): Promise<IDBDatabase> {
+function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(name, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('dados')) db.createObjectStore('dados');
@@ -37,8 +36,10 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+/** Cria um adaptador IndexedDB para um banco com o nome informado. */
+export function createIndexedDbAdapter(dbName: string): StorageAdapter {
 let dbPromise: Promise<IDBDatabase> | null = null;
-const db = () => (dbPromise ??= openDb());
+const db = () => (dbPromise ??= openDb(dbName));
 
 function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return db().then(
@@ -52,7 +53,7 @@ function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) 
   );
 }
 
-export const indexedDbAdapter: StorageAdapter = {
+return {
   async loadAll() {
     const d = await db();
     return new Promise((resolve, reject) => {
@@ -90,5 +91,8 @@ export const indexedDbAdapter: StorageAdapter = {
     await tx('arquivos', 'readwrite', (s) => s.clear());
   },
 };
+}
+
+export const indexedDbAdapter: StorageAdapter = createIndexedDbAdapter('painel360');
 
 export const adapter: StorageAdapter = indexedDbAdapter;
