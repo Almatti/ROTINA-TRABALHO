@@ -593,3 +593,9 @@ tr.click:hover td, .list-item.click:hover { background: var(--primary-soft); }
   .dl dd { margin-bottom: 6px; }
 }
 .btn.subtle { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }
+.areas-treino { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.area-btn { text-align: left; display: grid; gap: 4px; padding: 14px 16px; border-radius: var(--radius-s); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; transition: border-color .15s, transform .15s; }
+.area-btn:hover { border-color: var(--primary); transform: translateY(-1px); }
+.area-btn b { font-size: 15px; }
+.area-btn small { color: var(--muted); line-height: 1.35; }
+@media (max-width: 640px) { .areas-treino { grid-template-columns: 1fr 1fr; } }

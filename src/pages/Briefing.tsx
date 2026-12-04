@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { ArrowLeft, ClipboardList, Copy, Dumbbell, FolderPlus, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { addItem, removeItem, updateItem, useCol } from '../data/store';
 import type { Area, Briefing } from '../data/types';
-import { MODELOS, TIPOS_BRIEFING, gerarBriefingTreino, modeloDe, respostasDoTreino, type BriefingTreino, type TipoBriefing } from '../lib/briefing';
+import { AREAS_TREINO, MODELOS, TIPOS_BRIEFING, gerarBriefingTreino, type AreaTreino, modeloDe, respostasDoTreino, type BriefingTreino, type TipoBriefing } from '../lib/briefing';
 import { brl, copyText, fmtDate } from '../lib/format';
 import { go } from '../lib/nav';
 import { Attachments, Badge, CheckListEditor, Empty, Field, PageHeader, Progress, Select, Tabs, confirmar, toast } from '../components/ui';
 import { novoProjeto } from './Projetos';
 
 const AREA_DO_TIPO: Record<TipoBriefing, Area> = {
-  social: 'social', branding: 'branding', campanha: 'marketing', design: 'design', evento: 'trade', site: 'marketing',
+  social: 'social', branding: 'branding', campanha: 'marketing', design: 'design', evento: 'trade', site: 'marketing', uiux: 'design', contabil: 'contabil',
 };
 
 export function novoBriefing(p: Partial<Briefing> = {}): Omit<Briefing, 'id' | 'createdAt' | 'updatedAt'> {
@@ -59,8 +59,26 @@ export function criarProjetoDoBriefing(b: Briefing) {
   return p.id;
 }
 
+function EscolherArea({ onEscolher }: { onEscolher: (a: AreaTreino) => void }) {
+  return (
+    <div className="card">
+      <h2>Para qual área você quer treinar?</h2>
+      <p className="small muted mb">Escolha uma área e eu invento um cliente com um pedido dessa área.</p>
+      <div className="areas-treino">
+        {(Object.keys(AREAS_TREINO) as AreaTreino[]).map((a) => (
+          <button key={a} className="area-btn" onClick={() => onEscolher(a)}>
+            <b>{AREAS_TREINO[a].label}</b>
+            <small>{AREAS_TREINO[a].demandas.map((d) => d.texto).slice(0, 2).join(' · ')}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Treino() {
-  const [b, setB] = useState<BriefingTreino>(() => gerarBriefingTreino());
+  const [b, setB] = useState<BriefingTreino | null>(null);
+  if (!b) return <EscolherArea onEscolher={(a) => setB(gerarBriefingTreino(a))} />;
   const aceitar = (comProjeto: boolean) => {
     const novo = addItem(
       'briefings',
@@ -74,7 +92,10 @@ function Treino() {
     <div className="grid grid-2">
       <div className="card">
         <div className="row between gap-s mb">
-          <Badge cor="#9b6bff">Cliente fictício</Badge>
+          <span className="row gap-s">
+            <Badge cor="#9b6bff">Cliente fictício</Badge>
+            <Badge cor="#4f7be0">{AREAS_TREINO[b.area].label}</Badge>
+          </span>
           <Badge cor={b.dificuldade === 'Desafiador' ? '#c23b3b' : b.dificuldade === 'Médio' ? '#c77d22' : '#2f9e6e'}>{b.dificuldade}</Badge>
         </div>
         <div className="bolha-cliente">
@@ -82,8 +103,11 @@ function Treino() {
           <p>{b.mensagemCliente}</p>
         </div>
         <div className="row gap-s wrap mt">
-          <button className="btn" onClick={() => setB(gerarBriefingTreino())}>
+          <button className="btn" onClick={() => setB(gerarBriefingTreino(b.area))}>
             <RefreshCw size={16} /> Gerar outro
+          </button>
+          <button className="btn subtle" onClick={() => setB(null)}>
+            Trocar área
           </button>
           <button className="btn" onClick={() => aceitar(false)}>
             <ClipboardList size={16} /> Salvar briefing
@@ -101,9 +125,8 @@ function Treino() {
           <dt>Pedido</dt><dd>{b.demanda} ({TIPOS_BRIEFING[b.tipo]})</dd>
           <dt>Problema</dt><dd>{b.problema}</dd>
           <dt>Objetivo</dt><dd>{b.objetivo}</dd>
-          <dt>Público</dt><dd>{b.publico}</dd>
-          <dt>Tom de voz</dt><dd>{b.tom}</dd>
-          <dt>Canais</dt><dd>{b.canais}</dd>
+          {b.area !== 'contabil' && (<><dt>{b.area === 'uiux' ? 'Usuários' : 'Público'}</dt><dd>{b.publico}</dd></>)}
+          {!['contabil', 'uiux'].includes(b.area) && (<><dt>Tom de voz</dt><dd>{b.tom}</dd><dt>Canais</dt><dd>{b.canais}</dd></>)}
           <dt>Entregas</dt><dd>{b.entregas.join(', ')}</dd>
           <dt>Verba</dt><dd>{brl(b.verba)}</dd>
           <dt>Prazo</dt><dd>{b.prazoDias} dias</dd>

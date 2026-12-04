@@ -312,7 +312,7 @@ export interface Lead extends Base {
 
 export interface Briefing extends Base {
   titulo: string;
-  tipo: 'social' | 'branding' | 'campanha' | 'design' | 'evento' | 'site';
+  tipo: 'social' | 'branding' | 'campanha' | 'design' | 'evento' | 'site' | 'uiux' | 'contabil';
   cliente: string;
   projetoId?: string;
   ficticio: boolean;
