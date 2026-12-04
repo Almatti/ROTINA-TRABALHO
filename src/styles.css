@@ -599,3 +599,5 @@ tr.click:hover td, .list-item.click:hover { background: var(--primary-soft); }
 .area-btn b { font-size: 15px; }
 .area-btn small { color: var(--muted); line-height: 1.35; }
 @media (max-width: 640px) { .areas-treino { grid-template-columns: 1fr 1fr; } }
+.lista-treino { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.dl dd .lista-treino { margin: 0; }
