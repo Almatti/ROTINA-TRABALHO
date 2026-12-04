@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowRight, Check } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ChevronRight, Lightbulb, Palette, Quote } from 'lucide-react';
 import { useCol, useConfig } from '../data/store';
 import type { Evento, Tarefa } from '../data/types';
 import { FORMATOS, STATUS_POST } from '../lib/constants';
-import { addDays, brl, diffDays, fmtDateLong, monthKey, pct, relDay, startOfWeek, today } from '../lib/format';
-import { Badge, Card, Progress, Stat, ThemeToggle } from '../components/ui';
+import { copyText, addDays, brl, diffDays, fmtDateLong, monthKey, pct, relDay, startOfWeek, today } from '../lib/format';
+import { Badge, Card, Progress, Stat, ThemeToggle, toast } from '../components/ui';
+import { FRASES, INSPIRACOES, PALETAS, corTexto, doDia } from '../lib/inspiracao';
 import { TaskModal, TaskRow } from './Tarefas';
 import { rotinaNoDia, toggleRotina } from './Rotina';
 import { EventoModal, useAgendaItens } from './Agenda';
@@ -21,6 +22,41 @@ const StatDestaque = ({ label, value, hint }: { label: string; value: number; hi
     <span className="stat-hint">{hint}</span>
   </div>
 );
+
+function InspiracaoDoDia() {
+  const [n, setN] = useState(0);
+  const frase = doDia(FRASES, n);
+  const insp = doDia(INSPIRACOES, n, 7);
+  const pal = doDia(PALETAS, n, 3);
+  return (
+    <div className="grid grid-3 inspira">
+      <div className="card frase-card">
+        <div className="row between gap-s">
+          <span className="eyebrow"><Quote size={14} /> Frase do dia</span>
+          <button className="icon-btn subtle" onClick={() => setN(n + 1)} aria-label="Ver outra" title="Ver outra">
+            <ChevronRight size={16} />
+          </button>
+        </div>
+        <p className="frase">{frase}</p>
+      </div>
+      <div className="card">
+        <span className="eyebrow"><Lightbulb size={14} /> Inspiração · {insp.tipo}</span>
+        <p className="mt">{insp.texto}</p>
+      </div>
+      <div className="card">
+        <span className="eyebrow"><Palette size={14} /> Paleta do dia · {pal.nome}</span>
+        <div className="paleta-dia mt">
+          {pal.cores.map((c) => (
+            <button key={c} style={{ background: c, color: corTexto(c) }} onClick={() => copyText(c).then(() => toast(`${c} copiado`))} title="Copiar código">
+              {c}
+            </button>
+          ))}
+        </div>
+        <small className="muted">Toque numa cor para copiar o código.</small>
+      </div>
+    </div>
+  );
+}
 
 const Ver = ({ to, children = 'Ver tudo' }: { to: string; children?: string }) => (
   <a href={`#/${to}`} className="btn small">
@@ -79,7 +115,8 @@ export default function Inicio() {
           <a href="#/tarefas">Tarefas</a>
           <a href="#/postagens">Postagens</a>
           <a href="#/simulador">Simulador</a>
-          <a href="#/crm">Clientes</a>
+          <a href="#/leads">Leads</a>
+          <a href="#/briefing">Briefing</a>
           <a href="#/contabil">Contábil</a>
         </div>
       </section>
@@ -99,6 +136,8 @@ export default function Inicio() {
             <span>Seus dados ficam só neste aparelho. Faça um backup (leva 10 segundos).</span>
           </a>
         )}
+
+        <InspiracaoDoDia />
 
         <div className="grid grid-4">
           <StatDestaque label="Tarefas para hoje" value={pendentesHoje.length} hint={pendentesHoje.filter((t) => t.prazo! < hoje).length + ' atrasadas'} tone={pendentesHoje.some((t) => t.prazo! < hoje) ? 'alerta' : undefined} />

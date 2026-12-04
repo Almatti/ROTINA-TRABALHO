@@ -563,3 +563,33 @@ h1 { font-size: 1.7rem; font-weight: 700; letter-spacing: -0.02em; }
 .swatch, .att { border-radius: var(--radius-s); }
 .kcol-head { font-size: .88rem; }
 tr.click:hover td, .list-item.click:hover { background: var(--primary-soft); }
+
+/* ---------- Inspiração do dia, Leads e Briefing ---------- */
+.eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); }
+.frase-card { background: var(--grad); color: #fff; border: none; }
+.frase-card .eyebrow { color: rgba(255,255,255,.85); }
+.frase-card .icon-btn { color: #fff; }
+.frase { font-size: 19px; line-height: 1.35; font-weight: 700; margin-top: 10px; }
+.paleta-dia { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: var(--radius-s); overflow: hidden; margin-bottom: 8px; }
+.paleta-dia button { border: 0; height: 64px; min-width: 0; padding: 0 0 6px; font-family: inherit; font-size: 10px; font-weight: 600; letter-spacing: -.02em; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; }
+.paleta-dia button:hover { filter: brightness(1.05); }
+.destaque-card { border: 1.5px solid var(--primary); background: linear-gradient(var(--surface), var(--surface)) padding-box; box-shadow: 0 0 0 4px var(--primary-soft), var(--shadow); }
+.lead-card h3 { font-size: 16px; margin: 0 0 4px; }
+.lead-card .lead-status select { width: auto; flex: 1; max-width: 220px; }
+.lead-card svg { flex-shrink: 0; }
+.passos { padding-left: 20px; margin: 8px 0 12px; display: grid; gap: 4px; }
+.bolha-cliente { background: var(--primary-soft); border-radius: 18px 18px 18px 4px; padding: 12px 14px; }
+.bolha-cliente small { color: var(--muted); font-weight: 600; }
+.bolha-cliente p { margin: 6px 0 0; line-height: 1.45; }
+.dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+.dl dt { color: var(--muted); font-weight: 600; }
+.dl dd { margin: 0; }
+.modelo-lista { padding-left: 18px; display: grid; gap: 6px; color: var(--muted); }
+.modelo-lista b { color: var(--text); }
+@media (max-width: 640px) {
+  .frase { font-size: 17px; }
+
+  .dl { grid-template-columns: 1fr; gap: 2px; }
+  .dl dd { margin-bottom: 6px; }
+}
+.btn.subtle { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }

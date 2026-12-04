@@ -10,12 +10,15 @@ import {
 } from '../components/ui';
 import { Kanban, TaskModal, TaskRow, novaTarefa } from './Tarefas';
 import { STATUS_PROJ, progressoProjeto } from './Projetos';
+import { novoBriefing, progressoBriefing } from './Briefing';
+import { TIPOS_BRIEFING } from '../lib/briefing';
 
 type Aba = 'geral' | 'tarefas' | 'etapas' | 'branding' | 'aprovacoes' | 'arquivos' | 'comentarios';
 
 export default function ProjetoDetalhe({ id }: { id: string }) {
   const projetos = useCol('projetos');
   const tarefas = useCol('tarefas');
+  const briefings = useCol('briefings');
   const p = projetos.find((x) => x.id === id);
   const [aba, setAba] = useState<Aba>('geral');
   const [aberta, setAberta] = useState<Tarefa | null>(null);
@@ -103,6 +106,35 @@ export default function ProjetoDetalhe({ id }: { id: string }) {
             </div>
           </div>
           <div className="col gap">
+            <div className="card">
+              <div className="card-head">
+                <h2>Briefing</h2>
+                <button
+                  className="btn small"
+                  onClick={() => {
+                    const tipo = ({ social: 'social', branding: 'branding', design: 'design', trade: 'evento' } as const)[p.area as 'social'] ?? 'campanha';
+                    const b = addItem('briefings', novoBriefing({ titulo: p.nome, cliente: p.cliente, projetoId: p.id, tipo }));
+                    go('briefing/' + b.id);
+                  }}
+                >
+                  <Plus size={14} /> Montar briefing
+                </button>
+              </div>
+              {briefings.filter((b) => b.projetoId === p.id).length === 0 && <p className="muted small">Monte o briefing com um modelo pronto: objetivo, público, prazo, verba e entregas.</p>}
+              {briefings
+                .filter((b) => b.projetoId === p.id)
+                .map((b) => {
+                  const pr = progressoBriefing(b);
+                  return (
+                    <a key={b.id} href={`#/briefing/${b.id}`} className="list-item click" style={{ color: 'inherit', textDecoration: 'none' }}>
+                      <span className="grow ellipsis">{b.titulo}</span>
+                      <small className="muted">
+                        {TIPOS_BRIEFING[b.tipo]} · {pr.feitas}/{pr.total}
+                      </small>
+                    </a>
+                  );
+                })}
+            </div>
             <div className="card">
               <div className="card-head">
                 <h2>Metas</h2>

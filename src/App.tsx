@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Home, CheckSquare, FolderKanban, CalendarDays, Repeat, Megaphone, Instagram, Users, BarChart3,
-  BookMarked, StickyNote, Calculator, FileText, Wrench, Settings, Menu, Plus, X,
+  BookMarked, StickyNote, Target, ClipboardList, Calculator, FileText, Wrench, Settings, Menu, Plus, X,
 } from 'lucide-react';
 import { useConfig } from './data/store';
 import { ThemeToggle, ToastHost } from './components/ui';
@@ -22,6 +22,8 @@ import Contabil from './pages/Contabil';
 import Orcamentos from './pages/Orcamentos';
 import Ferramentas from './pages/Ferramentas';
 import Config from './pages/Config';
+import Leads from './pages/Leads';
+import BriefingPage from './pages/Briefing';
 
 type NavItem = { path: string; label: string; icon: ReactNode };
 const NAV: { grupo: string; itens: NavItem[] }[] = [
@@ -33,6 +35,7 @@ const NAV: { grupo: string; itens: NavItem[] }[] = [
       { path: 'projetos', label: 'Projetos', icon: <FolderKanban size={18} /> },
       { path: 'agenda', label: 'Agenda', icon: <CalendarDays size={18} /> },
       { path: 'rotina', label: 'Rotina e semana', icon: <Repeat size={18} /> },
+      { path: 'briefing', label: 'Briefing', icon: <ClipboardList size={18} /> },
     ],
   },
   {
@@ -40,6 +43,7 @@ const NAV: { grupo: string; itens: NavItem[] }[] = [
     itens: [
       { path: 'postagens', label: 'Postagens', icon: <Megaphone size={18} /> },
       { path: 'simulador', label: 'Simulador Instagram', icon: <Instagram size={18} /> },
+      { path: 'leads', label: 'Leads', icon: <Target size={18} /> },
       { path: 'crm', label: 'Clientes (CRM)', icon: <Users size={18} /> },
       { path: 'metricas', label: 'Métricas', icon: <BarChart3 size={18} /> },
     ],
@@ -110,6 +114,8 @@ export default function App() {
     case 'orcamentos': page = <Orcamentos />; break;
     case 'ferramentas': page = <Ferramentas />; break;
     case 'config': page = <Config />; break;
+    case 'leads': page = <Leads />; break;
+    case 'briefing': page = <BriefingPage id={param} />; break;
     default: page = <Inicio />;
   }
 

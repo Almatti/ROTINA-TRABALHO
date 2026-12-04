@@ -288,6 +288,40 @@ export interface Produto extends Base {
   preco: number;
 }
 
+export type StatusLead = 'novo' | 'contatado' | 'respondeu' | 'cliente' | 'descartado';
+
+export interface Lead extends Base {
+  nome: string;
+  categoria: string;
+  cidade: string;
+  endereco: string;
+  telefone: string;
+  whatsapp: string;
+  instagram: string;
+  site: string;
+  mapsUrl: string;
+  fonte: string;
+  motivo: string;
+  para: 'jk' | 'bru';
+  status: StatusLead;
+  notas: string;
+  capturadoEm: string; // yyyy-mm-dd
+  origemId?: string; // id do lead captado pela Claude (evita duplicar)
+  contatoId?: string; // quando vira contato no CRM
+}
+
+export interface Briefing extends Base {
+  titulo: string;
+  tipo: 'social' | 'branding' | 'campanha' | 'design' | 'evento' | 'site';
+  cliente: string;
+  projetoId?: string;
+  ficticio: boolean;
+  status: 'rascunho' | 'aprovado';
+  respostas: Record<string, string>;
+  extras: CheckItem[];
+  anexos: FileRef[];
+}
+
 export interface Config {
   id: string;
   nomeUsuaria: string;
@@ -323,6 +357,8 @@ export interface Collections {
   notas: Nota[];
   lancamentos: Lancamento[];
   produtos: Produto[];
+  leads: Lead[];
+  briefings: Briefing[];
 }
 
 export type CollectionName = keyof Collections;
