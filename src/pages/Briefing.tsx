@@ -88,8 +88,16 @@ function Treino() {
     toast(comProjeto ? 'Desafio aceito: briefing e projeto de treino criados' : 'Briefing de treino salvo');
     go('briefing/' + novo.id);
   };
+  const Lista = ({ itens }: { itens: string[] }) => (
+    <ul className="lista-treino">
+      {itens.map((t) => (
+        <li key={t}>{t}</li>
+      ))}
+    </ul>
+  );
+  const semMarca = b.area === 'contabil';
   return (
-    <div className="grid grid-2">
+    <div className="col gap">
       <div className="card">
         <div className="row between gap-s mb">
           <span className="row gap-s">
@@ -99,7 +107,7 @@ function Treino() {
           <Badge cor={b.dificuldade === 'Desafiador' ? '#c23b3b' : b.dificuldade === 'Médio' ? '#c77d22' : '#2f9e6e'}>{b.dificuldade}</Badge>
         </div>
         <div className="bolha-cliente">
-          <small>{b.responsavel} · {b.cliente}</small>
+          <small>{b.responsavel} ({b.cargo}) · {b.cliente}</small>
           <p>{b.mensagemCliente}</p>
         </div>
         <div className="row gap-s wrap mt">
@@ -116,22 +124,62 @@ function Treino() {
             <Dumbbell size={16} /> Aceitar desafio
           </button>
         </div>
-        <p className="small muted mt">Aceitar desafio cria o briefing e um projeto de treino, para você praticar planejamento, criação e orçamento.</p>
+        <p className="small muted mt">Aceitar desafio cria o briefing já preenchido e um projeto de treino, para você praticar planejamento, criação e orçamento.</p>
       </div>
-      <div className="card">
-        <h2>{b.cliente}</h2>
-        <p className="muted small mb">{b.segmento}</p>
-        <dl className="dl">
-          <dt>Pedido</dt><dd>{b.demanda} ({TIPOS_BRIEFING[b.tipo]})</dd>
-          <dt>Problema</dt><dd>{b.problema}</dd>
-          <dt>Objetivo</dt><dd>{b.objetivo}</dd>
-          {b.area !== 'contabil' && (<><dt>{b.area === 'uiux' ? 'Usuários' : 'Público'}</dt><dd>{b.publico}</dd></>)}
-          {!['contabil', 'uiux'].includes(b.area) && (<><dt>Tom de voz</dt><dd>{b.tom}</dd><dt>Canais</dt><dd>{b.canais}</dd></>)}
-          <dt>Entregas</dt><dd>{b.entregas.join(', ')}</dd>
-          <dt>Verba</dt><dd>{brl(b.verba)}</dd>
-          <dt>Prazo</dt><dd>{b.prazoDias} dias</dd>
-        </dl>
-        <p className="small muted mt">Dica de treino: monte o orçamento em Orçamentos e confira se a verba cobre seu custo por hora e as ferramentas.</p>
+
+      <div className="grid grid-2">
+        <div className="card">
+          <span className="eyebrow">1 · O cliente</span>
+          <h2 className="mt">{b.cliente}</h2>
+          <dl className="dl mt">
+            <dt>História</dt><dd>{b.historia}</dd>
+            <dt>Números</dt><dd>{b.numeros}</dd>
+            <dt>Mais vende</dt><dd>{b.produtos}</dd>
+            <dt>Diferencial</dt><dd>{b.diferencial}</dd>
+            <dt>Contato</dt><dd>{b.responsavel} ({b.cargo}), quem aprova</dd>
+          </dl>
+        </div>
+        <div className="card">
+          <span className="eyebrow">2 · Situação e objetivo</span>
+          <dl className="dl mt">
+            <dt>Hoje</dt><dd>{b.situacao}</dd>
+            <dt>Problema</dt><dd>{b.problema}</dd>
+            <dt>Objetivo</dt><dd>{b.objetivo}</dd>
+            <dt>Indicadores</dt><dd>{b.kpis.join(' · ')}</dd>
+          </dl>
+        </div>
+        {!semMarca && (
+          <div className="card">
+            <span className="eyebrow">3 · {b.area === 'uiux' ? 'Usuários' : 'Público'} e mercado</span>
+            <dl className="dl mt">
+              <dt>{b.area === 'uiux' ? 'Usuários' : 'Público'}</dt><dd>{b.publico}</dd>
+              <dt>Persona</dt><dd>{b.persona}</dd>
+              <dt>Concorrentes</dt><dd><Lista itens={b.concorrentes} /></dd>
+              {b.area !== 'uiux' && (<><dt>Tom de voz</dt><dd>{b.tom}</dd><dt>Canais</dt><dd>{b.canais}</dd></>)}
+              <dt>Referências</dt><dd>{b.referencias}</dd>
+            </dl>
+          </div>
+        )}
+        <div className="card">
+          <span className="eyebrow">{semMarca ? '3' : '4'} · O que entregar</span>
+          <Lista itens={b.entregas} />
+          <p className="small muted mt"><b>Cuidados:</b> {b.restricoes.join('; ')}.</p>
+        </div>
+        <div className="card">
+          <span className="eyebrow">{semMarca ? '4' : '5'} · Prazo e cronograma</span>
+          <Lista itens={b.cronograma} />
+          <p className="small mt"><b>O cliente envia:</b></p>
+          <Lista itens={b.clienteEnvia} />
+        </div>
+        <div className="card">
+          <span className="eyebrow">{semMarca ? '5' : '6'} · Verba e aprovação</span>
+          <dl className="dl mt">
+            <dt>Seu trabalho</dt><dd>{brl(b.verba)}</dd>
+            <dt>Extra</dt><dd>{b.verbaExtra}</dd>
+            <dt>Aprovação</dt><dd>{b.aprovacao}</dd>
+          </dl>
+          <p className="small muted mt">Desafio: monte o orçamento em Orçamentos e veja se {brl(b.verba)} cobre seu custo por hora, as ferramentas e a margem mínima.</p>
+        </div>
       </div>
     </div>
   );
@@ -287,7 +335,7 @@ function Editor({ id }: { id: string }) {
           <div className="col gap">
             {s.perguntas.map((q) => (
               <Field key={q.id} label={q.texto} hint={q.dica} full>
-                <textarea rows={2} value={b.respostas[q.id] ?? ''} onChange={(e) => up({ respostas: { ...b.respostas, [q.id]: e.target.value } })} />
+                <textarea rows={Math.min(8, Math.max(2, (b.respostas[q.id] ?? '').split('\n').length + 1))} value={b.respostas[q.id] ?? ''} onChange={(e) => up({ respostas: { ...b.respostas, [q.id]: e.target.value } })} />
               </Field>
             ))}
           </div>
