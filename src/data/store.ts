@@ -11,7 +11,7 @@ export const nowIso = () => new Date().toISOString();
 const COLS: CollectionName[] = [
   'projetos', 'tarefas', 'eventos', 'postagens', 'rotinas', 'focos', 'contatos', 'orcamentos',
   'ferramentas', 'metricas', 'metasMetricas', 'prompts', 'favoritos', 'referencias', 'notas',
-  'lancamentos', 'produtos',
+  'lancamentos', 'produtos', 'leads', 'briefings',
 ];
 
 type State = Collections & { config: Config };
