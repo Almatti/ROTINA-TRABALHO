@@ -125,6 +125,7 @@ Configurações → Backup:
   - Apaga as vendas, o caixa, as movimentações de estoque, as contas de clientes, a auditoria e os cadastros de demonstração. Também zera a numeração das vendas.
   - Mantém os dados da loja, os operadores, as formas de pagamento, as regras e a senha da proprietária.
   - Os produtos cadastrados à mão ficam, mas com estoque zerado. Uma opção permite apagá-los também, junto com os clientes, fornecedores e maquininhas.
+- **Excluir todos os produtos**: apaga só os produtos, com variações, fotos, estoque, promoções e notas importadas. Clientes, fornecedores, categorias e maquininhas ficam. Só é permitido sem vendas registradas.
 - **Exportar**: gera um arquivo JSON com todos os dados, inclusive as imagens. Faça ao menos um por dia e guarde fora do computador.
 - **Validar / restaurar**:
   - o arquivo é verificado antes de qualquer gravação: formato, versão, chaves, duplicidades e vínculos;

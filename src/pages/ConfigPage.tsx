@@ -12,7 +12,7 @@ import { useLookups } from '../app/hooks';
 import { DEFAULT_SHORTCUTS, saveSettings } from '../services/core';
 import { saveOperator } from '../services/operators';
 import { addFeeSchedule, saveAcquirer, savePaymentMethod } from '../services/payments';
-import { startFresh } from '../data/reset';
+import { deleteAllProducts, startFresh } from '../data/reset';
 import { exportBackup, restoreBackup, storageInfo, validateBackup, requestPersistence, type BackupFile, type BackupValidation } from '../data/backup';
 import { fiscalProvider } from '../integrations/fiscal';
 import { changeOwnerPassword, ownerSecretStatus } from '../services/authz';
@@ -460,6 +460,28 @@ function StartFresh({ onBackup, busy }: { onBackup: () => Promise<void>; busy: b
           <Button loading={busy} onClick={onBackup}><Download size={16} /> 1. Exportar backup antes</Button>
           <Button variant="danger" className="solid" loading={running} onClick={run}><Rocket size={16} /> 2. Apagar dados de teste</Button>
         </div>
+        {productCount > 0 && (
+          <div className="stack" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            <p className="small muted">Quer cadastrar tudo do zero? <b>Excluir todos os produtos</b> apaga produtos, variações, fotos, estoque, promoções e notas importadas. Clientes, fornecedores, categorias e maquininhas ficam. Só funciona sem vendas registradas.</p>
+            <div><Button variant="danger" loading={running} onClick={async () => {
+              if (salesCount > 0) return toast('warn', 'Há vendas registradas. Clique antes em "2. Apagar dados de teste".');
+              const adm = await requestAdmin('Excluir todos os produtos cadastrados.');
+              if (!adm) return;
+              const r = await confirm({ title: 'Excluir todos os produtos', message: `Serão excluídos ${productCount} produto(s) com variações, fotos, estoque, promoções e notas importadas. Não dá para desfazer (só restaurando um backup). Digite EXCLUIR para confirmar.`, requireReason: true, reasonLabel: 'Digite EXCLUIR', danger: true, confirmLabel: 'Excluir produtos' });
+              if (!r) return;
+              if (r.reason.trim().toUpperCase() !== 'EXCLUIR') return toast('info', 'Confirmação incorreta. Nada foi excluído.');
+              setRunning(true);
+              try {
+                const n = await deleteAllProducts(operator!.id);
+                toast('success', `${n} produto(s) excluído(s). Pode cadastrar os produtos reais.`);
+              } catch (e) {
+                fail(e);
+              } finally {
+                setRunning(false);
+              }
+            }}><Trash2 size={16} /> Excluir todos os produtos</Button></div>
+          </div>
+        )}
       </div>
     </Card>
   );

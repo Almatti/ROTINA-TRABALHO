@@ -58,3 +58,18 @@ describe('começar a usar (apagar dados de teste)', () => {
     expect(await db.operators.count()).toBe(1);
   });
 });
+
+describe('excluir todos os produtos', () => {
+  it('recusa com vendas registradas e exclui depois da limpeza, mantendo clientes e configurações', async () => {
+    const { deleteAllProducts } = await import('./reset');
+    await realProduct();
+    await expect(deleteAllProducts(adminId)).rejects.toThrow(/vendas registradas/);
+    await startFresh(adminId, { removeAllCatalog: false });
+    await saveCustomer(adminId, { name: 'Cliente real' });
+    expect(await deleteAllProducts(adminId)).toBe(1);
+    expect(await db.products.count()).toBe(0);
+    expect(await db.skus.count()).toBe(0);
+    expect(await db.customers.count()).toBe(1);
+    expect(await db.operators.count()).toBe(1);
+  });
+});

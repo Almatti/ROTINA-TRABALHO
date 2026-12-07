@@ -2,7 +2,7 @@
 // para o uso real, SEM apagar a configuração da loja, operadores, formas de pagamento
 // e a senha de autorização da proprietária.
 import { db } from './db';
-import { audit } from '../services/core';
+import { audit, BusinessError } from '../services/core';
 
 export interface StartFreshOptions {
   /** true = apaga também produtos, clientes, fornecedores, maquininhas e promoções cadastrados à mão durante o teste. */
@@ -103,5 +103,21 @@ export async function startFresh(operatorId: string, opts: StartFreshOptions): P
         : 'Dados de demonstração e movimentos de teste apagados. Início do uso real.',
     );
     return { removedProducts: delProducts.length, keptProducts: products.length - delProducts.length, removedSales, removedCustomers: delCustomers.length };
+  });
+}
+
+/**
+ * Exclui TODOS os produtos/variações (com imagens, histórico de preço, estoque, contagens,
+ * notas de compra importadas, promoções e vendas em espera). Mantém categorias, clientes,
+ * fornecedores, maquininhas e configurações.
+ * Só é permitido sem vendas registradas, para o histórico de vendas não ficar sem produto.
+ */
+export async function deleteAllProducts(operatorId: string): Promise<number> {
+  return db.transaction('rw', db.tables, async () => {
+    if ((await db.sales.count()) > 0) throw new BusinessError('Há vendas registradas. Use primeiro "Apagar dados de teste" (as vendas de teste somem) ou mantenha os produtos para não perder o histórico.');
+    const n = await db.products.count();
+    for (const t of ['products', 'skus', 'images', 'priceHistory', 'stockMovements', 'inventories', 'purchases', 'promotions', 'drafts'] as const) await db[t].clear();
+    await audit(operatorId, 'produto.excluir_todos', 'product', '*', `${n} produto(s) excluído(s) antes do início do uso real`);
+    return n;
   });
 }
