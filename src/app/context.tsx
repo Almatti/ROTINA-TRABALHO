@@ -1,11 +1,12 @@
 // Estado global da aplicação: operador, caixa, configurações, avisos, confirmações e navegação.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ShieldCheck } from 'lucide-react';
+import { KeyRound, ShieldCheck } from 'lucide-react';
 import { db } from '../data/db';
 import type { CashSession, Operator, StoreSettings } from '../domain/types';
 import { defaultSettings, storageErrorMessage } from '../services/core';
 import { SESSION_KEY, verifyPin } from '../services/operators';
+import { verifyOwnerPassword } from '../services/authz';
 import { Button, Field, Input, Modal, Select, Toast } from '../ui/kit';
 
 export type Route =
@@ -16,6 +17,7 @@ export type Route =
   | 'precificacao'
   | 'importar'
   | 'fiado'
+  | 'promocoes'
   | 'historico'
   | 'relatorios'
   | 'config'
@@ -48,6 +50,8 @@ interface Ctx {
   fail: (e: unknown) => void;
   confirm: (o: ConfirmOpts) => Promise<{ reason: string } | null>;
   requestAdmin: (why: string) => Promise<string | null>;
+  /** Pede a senha de autorização da proprietária. Retorna a senha (já verificada) ou null. */
+  requestOwner: (why: string) => Promise<string | null>;
   theme: 'light' | 'dark';
   setTheme: (t: 'light' | 'dark') => void;
   isAdmin: boolean;
@@ -63,7 +67,7 @@ export function useApp() {
 
 function parseHash(): { route: Route; param: string } {
   const [, r = 'pdv', param = ''] = window.location.hash.split('/');
-  const valid: Route[] = ['pdv', 'caixa', 'produtos', 'estoque', 'precificacao', 'importar', 'fiado', 'historico', 'relatorios', 'config', 'ajuda'];
+  const valid: Route[] = ['pdv', 'caixa', 'produtos', 'estoque', 'precificacao', 'importar', 'fiado', 'promocoes', 'historico', 'relatorios', 'config', 'ajuda'];
   return { route: (valid.includes(r as Route) ? r : 'pdv') as Route, param: decodeURIComponent(param) };
 }
 
@@ -91,7 +95,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<'light' | 'dark'>(() => (localStorage.getItem('pdv.theme') as 'light' | 'dark') || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#00101f' : '#001D39');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#020817' : '#031130');
   }, [theme]);
   const setTheme = useCallback((t: 'light' | 'dark') => {
     localStorage.setItem('pdv.theme', t);
@@ -135,7 +139,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [operator],
   );
 
-  const value: Ctx = { settings, operator, operators, session, route, routeParam: param, go, toast, fail, confirm, requestAdmin, theme, setTheme, isAdmin: operator?.role === 'admin' };
+  // Senha de autorização da proprietária
+  const [ownerState, setOwnerState] = useState<{ why: string; resolve: (v: string | null) => void } | null>(null);
+  const [ownerPw, setOwnerPw] = useState('');
+  const [ownerErr, setOwnerErr] = useState('');
+  const [ownerBusy, setOwnerBusy] = useState(false);
+  const requestOwner = useCallback(
+    (why: string) =>
+      new Promise<string | null>((resolve) => {
+        setOwnerPw('');
+        setOwnerErr('');
+        setOwnerState({ why, resolve });
+      }),
+    [],
+  );
+  const submitOwner = async () => {
+    if (!ownerState) return;
+    setOwnerBusy(true);
+    try {
+      const ok = await verifyOwnerPassword(ownerPw, { operatorId: operator?.id ?? '', why: ownerState.why });
+      if (!ok) {
+        setOwnerErr('Senha incorreta.');
+        setOwnerPw('');
+        return;
+      }
+      ownerState.resolve(ownerPw);
+      setOwnerState(null);
+    } catch (e) {
+      setOwnerErr(storageErrorMessage(e));
+    } finally {
+      setOwnerBusy(false);
+    }
+  };
+
+  const value: Ctx = { settings, operator, operators, session, route, routeParam: param, go, toast, fail, confirm, requestAdmin, requestOwner, theme, setTheme, isAdmin: operator?.role === 'admin' };
 
   return (
     <AppCtx.Provider value={value}>
@@ -238,6 +275,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
             </Field>
             <Field label="PIN" error={pinErr} hint="Deixe em branco se o administrador não tiver PIN cadastrado.">
               <Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="off" />
+            </Field>
+          </div>
+        </Modal>
+      )}
+      {ownerState && (
+        <Modal
+          title="Autorização da proprietária"
+          icon={<KeyRound size={18} />}
+          onClose={() => {
+            ownerState.resolve(null);
+            setOwnerState(null);
+          }}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => { ownerState.resolve(null); setOwnerState(null); }}>Cancelar</Button>
+              <Button variant="primary" loading={ownerBusy} disabled={!ownerPw} onClick={submitOwner}>Autorizar</Button>
+            </>
+          }
+        >
+          <div className="stack">
+            <p className="muted">{ownerState.why}</p>
+            <Field label="Senha de autorização" error={ownerErr} hint="Uso exclusivo da proprietária. Após 5 tentativas erradas, bloqueia por 5 minutos.">
+              <Input type="password" autoFocus value={ownerPw} onChange={(e) => setOwnerPw(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ownerPw && submitOwner()} autoComplete="off" />
             </Field>
           </div>
         </Modal>

@@ -50,8 +50,9 @@ export function useLookups() {
       ]);
       categories.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
       customers.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-      return { categories, suppliers, methods, acquirers, customers };
-    }, []) ?? { categories: [], suppliers: [], methods: [], acquirers: [], customers: [] }
+      // `methods`: formas escolhíveis (sem as internas, como "Haver do cliente"). `allMethods`: todas.
+      return { categories, suppliers, methods: methods.filter((m) => !m.system), allMethods: methods, acquirers, customers };
+    }, []) ?? { categories: [], suppliers: [], methods: [], allMethods: [], acquirers: [], customers: [] }
   );
 }
 
@@ -85,4 +86,23 @@ export function useShortcuts(handlers: Partial<Record<ShortcutAction, () => void
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [settings.shortcutsEnabled, settings.shortcuts]);
+}
+
+/** Campanhas com status "ativa" (a vigência por data é conferida no cálculo de cada linha). */
+export function useActivePromos() {
+  return useLiveQuery(() => db.promotions.where('status').equals('ativa').toArray(), []) ?? [];
+}
+
+/** Saldos separados de um cliente: quanto deve e quanto tem em haver. */
+export function useCustomerBalances(customerId: string) {
+  return (
+    useLiveQuery(async () => {
+      if (!customerId) return { deveCents: 0, haverCents: 0 };
+      const [recs, credits] = await Promise.all([
+        db.receivables.where('customerId').equals(customerId).filter((r) => r.status === 'aberto').toArray(),
+        db.credits.where('customerId').equals(customerId).toArray(),
+      ]);
+      return { deveCents: recs.reduce((a, r) => a + r.balanceCents, 0), haverCents: credits.reduce((a, c) => a + c.amountCents, 0) };
+    }, [customerId]) ?? { deveCents: 0, haverCents: 0 }
+  );
 }

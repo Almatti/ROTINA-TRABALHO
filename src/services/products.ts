@@ -206,3 +206,16 @@ export async function saveSupplier(operatorId: string, s: Partial<Supplier> & { 
   });
   return row;
 }
+
+/**
+ * Salva um item vendido como avulso no cadastro, para uso futuro (escolha explícita da usuária).
+ * Não movimenta estoque e não altera a venda já feita. Dados fiscais ficam pendentes de revisão.
+ */
+export async function saveAvulsoAsProduct(operatorId: string, input: { name: string; priceCents: number }) {
+  const name = input.name.trim();
+  if (!name) throw new BusinessError('Informe a descrição do produto.');
+  const p = { ...newProduct(), name, notes: 'Criado a partir de venda avulsa no PDV. Revise categoria, custo e dados fiscais.' };
+  const s = { ...newSku(p.id), priceCents: input.priceCents };
+  await saveProduct(operatorId, { product: p, skus: [s], removedImageIds: [], priceReason: 'Cadastro a partir de venda avulsa' });
+  return { product: p, sku: s };
+}

@@ -51,7 +51,8 @@ const MANUAL_KINDS: CashMovementKind[] = ['reforco', 'sangria', 'saida', 'entrad
 export const CASH_KIND_LABEL: Record<CashMovementKind, string> = {
   abertura: 'Abertura',
   venda: 'Venda',
-  recebimento_fiado: 'Recebimento de fiado',
+  recebimento_fiado: 'Recebimento de conta',
+  credito_cliente: 'Haver (crédito) de cliente',
   reforco: 'Reforço',
   sangria: 'Sangria',
   saida: 'Saída (despesa)',

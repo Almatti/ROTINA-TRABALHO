@@ -7,6 +7,7 @@ import { summarizeCash } from '../domain/cash';
 import { audit, defaultSettings, sha256 } from '../services/core';
 import { emptyFiscal } from '../services/products';
 import { SESSION_KEY } from '../services/operators';
+import { HAVER_METHOD } from '../services/system';
 
 export function defaultPaymentMethods(): PaymentMethod[] {
   const base: [string, PaymentMethod['kind'], boolean, boolean][] = [
@@ -32,7 +33,7 @@ export async function initialize(opts: { storeName: string; adminName: string; p
     s.storeName = opts.storeName.trim() || 'Minha Loja';
     await db.settings.put(s);
     await db.operators.add({ id: adminId, name: opts.adminName.trim() || 'Administrador', code: '001', role: 'admin', pinHash, active: true, createdAt: t });
-    await db.paymentMethods.bulkAdd(defaultPaymentMethods());
+    await db.paymentMethods.bulkPut([...defaultPaymentMethods(), HAVER_METHOD]);
     await db.meta.put({ key: SESSION_KEY, value: adminId });
     await db.meta.put({ key: 'createdAt', value: t });
     await audit(adminId, 'sistema.iniciar', 'settings', 'store', 'Sistema configurado pela primeira vez');
@@ -170,7 +171,7 @@ async function addStock(skuId: string, qty: number, at: string, operatorId: stri
 
 /** 30 dias de vendas fictícias (demonstração), com caixa aberto e fechado em cada dia. */
 async function demoHistory(operatorId: string, skus: Sku[]) {
-  const methods = await db.paymentMethods.toArray();
+  const methods = (await db.paymentMethods.orderBy('order').toArray()).filter((m) => !m.system);
   const acq = (await db.acquirers.toArray())[0];
   const schedules = await db.feeSchedules.toArray();
   const settings = defaultSettings();

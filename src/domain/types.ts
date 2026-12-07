@@ -41,6 +41,8 @@ export interface StoreSettings {
   allowNegativeStock: boolean;
   fiadoRequiresAdmin: boolean;
   maxDiscountBpWithoutAdmin: number;
+  /** Permite somar desconto manual sobre item em promoção. Padrão: false (não acumula). */
+  allowPromoStacking: boolean;
   shortcutsEnabled: boolean;
   shortcuts: ShortcutMap;
   // Preparação fiscal (sem segredos aqui). Certificado e CSC nunca ficam no navegador.
@@ -171,7 +173,9 @@ export interface PriceHistory {
 }
 
 // ---------- Pagamentos e taxas ----------
-export type PaymentKind = 'dinheiro' | 'pix' | 'credito' | 'debito' | 'transferencia' | 'outro';
+export type PaymentKind = 'dinheiro' | 'pix' | 'credito' | 'debito' | 'transferencia' | 'outro' | 'haver';
+/** Forma de pagamento do sistema: uso do saldo em haver do cliente (não é dinheiro novo). */
+export const HAVER_METHOD_ID = 'sys-haver';
 
 export interface PaymentMethod {
   id: ID;
@@ -182,6 +186,7 @@ export interface PaymentMethod {
   allowsInstallments: boolean;
   active: boolean;
   order: number;
+  system?: boolean; // forma interna (ex.: haver do cliente) — não editável e não aparece como botão comum
 }
 
 export interface Acquirer {
@@ -212,9 +217,21 @@ export interface FeeSchedule {
 // ---------- Vendas ----------
 export type SaleStatus = 'concluida' | 'cancelada';
 
+export type ItemKind = 'sku' | 'avulso';
+
+/** Alteração manual de preço no PDV (vale só para a venda). */
+export interface PriceOverride {
+  originalCents: number;
+  newCents: number;
+  operatorId: ID;
+  authorizedAt: ISODateTime;
+  reason: string;
+}
+
 export interface SaleItem {
   id: ID;
-  skuId: ID;
+  kind?: ItemKind; // ausente em vendas antigas = 'sku'
+  skuId: ID; // '' quando avulso
   productId: ID;
   name: string;
   variantName: string;
@@ -228,6 +245,18 @@ export interface SaleItem {
   stockBefore: number;
   stockAfter: number;
   returnedQty: number;
+  /** Preço de tabela no momento da venda (antes de promoção/alteração). */
+  originalUnitPriceCents?: number;
+  promoId?: ID;
+  promoName?: string;
+  promoDiscountCents?: number; // desconto promocional total da linha
+  priceOverride?: PriceOverride | null;
+  /** Parte do desconto no total da venda rateada nesta linha (já incluída em discountCents). */
+  saleDiscountShareCents?: number;
+  /** Item vindo de lançamento em conta cujo estoque já foi baixado no lançamento. */
+  stockMovedAtLaunch?: boolean;
+  /** Pendências fiscais deste item (ex.: avulso sem NCM). */
+  fiscalIssues?: string[];
 }
 
 export interface ShareAllocation {
@@ -253,13 +282,21 @@ export interface Sale {
   status: SaleStatus;
   items: SaleItem[];
   shares: PaymentShare[];
-  subtotalCents: number;
-  discountCents: number;
+  subtotalCents: number; // Σ preço praticado × qtd (após promoção/alteração), antes de descontos manuais
+  discountCents: number; // descontos manuais (itens + total da venda)
+  saleDiscountCents?: number; // parte de discountCents aplicada no total da venda
+  originalCents?: number; // Σ preço de tabela × qtd
+  promoDiscountCents?: number;
   totalCents: number;
-  paidCents: number; // efetivamente pago (sem fiado)
+  paidCents: number; // efetivamente pago (sem fiado), inclui uso de haver
   fiadoCents: number;
   changeCents: number;
   negativeStock: boolean;
+  /** Recebimentos de conta convertidos nesta venda (itens lançados na conta e depois vendidos). */
+  fromReceivableIds?: ID[];
+  /** Situação fiscal: nesta versão nenhuma venda é emitida. Pendências ficam registradas. */
+  fiscalStatus?: 'nao_emitida';
+  fiscalIssues?: string[];
   notes: string;
   createdAt: ISODateTime;
   completedAt: ISODateTime;
@@ -301,12 +338,27 @@ export interface Payment {
 }
 
 // ---------- Fiado ----------
-export type ReceivableStatus = 'aberto' | 'quitado' | 'cancelado';
+export type ReceivableStatus = 'aberto' | 'quitado' | 'cancelado' | 'convertido';
+
+/** Item lançado na conta sem venda registrada. */
+export interface AccountItem {
+  kind: ItemKind;
+  skuId: ID | '';
+  description: string;
+  qty: number;
+  unitPriceCents: number;
+  totalCents: number;
+}
 export interface Receivable {
   id: ID;
   customerId: ID;
   saleId: ID | '';
   saleNumber: number;
+  /** 'venda': fiado de venda concluída (receita já registrada). 'lancamento': itens/valor lançados na conta, ainda sem venda. */
+  origin?: 'venda' | 'lancamento';
+  item?: AccountItem | null;
+  stockMoved?: boolean; // lançamento de produto do catálogo: estoque baixado no lançamento
+  convertedSaleId?: ID | '';
   description: string;
   originalCents: number;
   balanceCents: number;
@@ -319,7 +371,7 @@ export interface Receivable {
   updatedAt: ISODateTime;
 }
 
-export type ReceivableEventType = 'abertura' | 'baixa' | 'cancelamento' | 'estorno';
+export type ReceivableEventType = 'abertura' | 'baixa' | 'cancelamento' | 'estorno' | 'conversao' | 'liquidacao_pdv';
 export interface ReceivableEvent {
   id: ID;
   receivableId: ID;
@@ -329,6 +381,43 @@ export interface ReceivableEvent {
   operatorId: ID;
   notes: string;
   at: ISODateTime;
+}
+
+// ---------- Haver do cliente (crédito para compras futuras) ----------
+export type CreditKind = 'credito' | 'uso' | 'estorno' | 'ajuste';
+export interface CreditEntry {
+  id: ID;
+  customerId: ID;
+  kind: CreditKind;
+  amountCents: number; // + aumenta o haver, − consome o haver
+  origin: 'pagamento_antecipado' | 'credito_concedido' | 'venda' | 'compensacao' | 'ajuste' | 'estorno';
+  refType: 'venda' | 'fiado' | 'pagamento' | 'manual' | '';
+  refId: ID | '';
+  paymentId: ID | '';
+  operatorId: ID;
+  authorizedBy: ID | '';
+  notes: string;
+  at: ISODateTime;
+}
+
+// ---------- Campanhas promocionais ----------
+export type PromoType = 'percentual' | 'valor_off' | 'preco_fixo';
+export type PromoStatus = 'rascunho' | 'ativa' | 'pausada' | 'encerrada';
+export interface Promotion {
+  id: ID;
+  name: string;
+  skuIds: ID[];
+  type: PromoType;
+  value: number; // bp para percentual; centavos para valor_off/preco_fixo
+  startsAt: ISODateTime;
+  endsAt: ISODateTime;
+  status: PromoStatus;
+  belowMinMarginAuthorized: boolean;
+  notes: string;
+  createdBy: ID;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+  history: { at: ISODateTime; operatorId: ID; action: string; notes: string }[];
 }
 
 // ---------- Caixa ----------
@@ -365,7 +454,8 @@ export type CashMovementKind =
   | 'sangria'
   | 'saida'
   | 'entrada'
-  | 'estorno';
+  | 'estorno'
+  | 'credito_cliente';
 
 export interface CashMovement {
   id: ID;
@@ -375,7 +465,7 @@ export interface CashMovement {
   physicalCash: boolean;
   amountCents: number; // efeito no caixa (positivo entra, negativo sai)
   reason: string;
-  refType: 'venda' | 'pagamento' | 'fiado' | 'manual' | 'cancelamento' | 'devolucao' | '';
+  refType: 'venda' | 'pagamento' | 'fiado' | 'manual' | 'cancelamento' | 'devolucao' | 'credito' | '';
   refId: ID | '';
   operatorId: ID;
   at: ISODateTime;
@@ -392,7 +482,8 @@ export type StockMovementType =
   | 'avaria'
   | 'consumo'
   | 'correcao'
-  | 'inventario';
+  | 'inventario'
+  | 'conta';
 
 export interface StockMovement {
   id: ID;
@@ -466,9 +557,17 @@ export interface PurchaseDoc {
 // ---------- Rascunhos (carrinho em andamento / vendas suspensas) ----------
 export interface DraftItem {
   id: ID;
-  skuId: ID;
+  kind?: ItemKind; // ausente = 'sku'
+  skuId: ID; // '' quando avulso
   qty: number;
   discountCents: number;
+  /** Venda avulsa: descrição e preço informados manualmente. */
+  description?: string;
+  avulsoPriceCents?: number;
+  priceOverride?: PriceOverride | null;
+  /** Vindo de um lançamento em conta (estoque já baixado no lançamento). */
+  fromReceivableId?: ID;
+  stockMovedAtLaunch?: boolean;
 }
 export interface DraftPayment {
   id: ID;
@@ -488,8 +587,14 @@ export interface DraftFiado {
   notes: string;
   authorizedBy: ID | '';
 }
+/** Recebimento de conta no PDV: liquida fiado de venda já registrada, sem criar nova venda. */
+export interface DraftReceivable {
+  receivableId: ID;
+  amountCents: number;
+}
 export interface SaleDraft {
   id: ID; // 'current' para o carrinho ativo
+  mode?: 'venda' | 'recebimento'; // ausente = venda
   status: 'ativo' | 'suspensa';
   label: string;
   customerId: ID | '';
@@ -497,6 +602,11 @@ export interface SaleDraft {
   shares: PaymentShare[];
   payments: DraftPayment[];
   fiado: DraftFiado | null;
+  /** Desconto no total da venda (centavos). */
+  saleDiscountCents?: number;
+  receivables?: DraftReceivable[];
+  /** Valor já pago em lançamentos de conta convertidos nesta venda. */
+  priorPaidCents?: number;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
   operatorId: ID | '';

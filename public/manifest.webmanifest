@@ -3,7 +3,7 @@
   "short_name": "PDV",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#001D39",
-  "theme_color": "#001D39",
+  "background_color": "#031130",
+  "theme_color": "#031130",
   "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

@@ -276,8 +276,8 @@ export function BarChart({ data, height = 200, format }: { data: { label: string
     <svg className="chart" viewBox={`0 0 ${w} ${height}`} role="img" aria-label="Gráfico de barras">
       <defs>
         <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7BBDE8" />
-          <stop offset="1" stopColor="#0A4174" />
+          <stop offset="0" stopColor="#5B8CFF" />
+          <stop offset="1" stopColor="#185DF1" />
         </linearGradient>
       </defs>
       <line className="axis" x1={pad.l} x2={w - pad.r} y1={height - pad.b} y2={height - pad.b} />
@@ -314,15 +314,15 @@ export function AreaChart({ data, height = 180, format }: { data: { label: strin
     <svg className="chart" viewBox={`0 0 ${w} ${height}`} role="img" aria-label="Gráfico de área">
       <defs>
         <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7BBDE8" stopOpacity=".45" />
-          <stop offset="1" stopColor="#7BBDE8" stopOpacity="0" />
+          <stop offset="0" stopColor="#5B8CFF" stopOpacity=".45" />
+          <stop offset="1" stopColor="#5B8CFF" stopOpacity="0" />
         </linearGradient>
       </defs>
       {pts.length > 1 && <path className="area" d={`${path} L${pts[pts.length - 1][0]},${height - pad.b} L${pts[0][0]},${height - pad.b} Z`} />}
       {pts.length > 1 && <path className="line" d={path} />}
       {pts.length > 0 && data[peak].value > 0 && (
         <g>
-          <circle cx={pts[peak][0]} cy={pts[peak][1]} r={6} fill="#0A4174" stroke="#7BBDE8" strokeWidth={3} />
+          <circle cx={pts[peak][0]} cy={pts[peak][1]} r={6} fill="#185DF1" stroke="#5B8CFF" strokeWidth={3} />
           <text x={pts[peak][0]} y={pts[peak][1] - 12} textAnchor="middle" style={{ fontWeight: 700 }}>
             {format ? format(data[peak].value) : data[peak].value}
           </text>

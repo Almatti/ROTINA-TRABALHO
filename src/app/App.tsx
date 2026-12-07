@@ -9,6 +9,7 @@ import { Shell } from './Shell';
 import { useShortcuts } from './hooks';
 import { setSessionOperator, verifyPin } from '../services/operators';
 import { storageErrorMessage } from '../services/core';
+import { ensureSystemData } from '../services/system';
 import { Alert, Button, Field, Initials, Input, Switch } from '../ui/kit';
 import { PdvPage } from '../pages/pdv/PdvPage';
 import { CaixaPage } from '../pages/CaixaPage';
@@ -17,6 +18,7 @@ import { EstoquePage } from '../pages/EstoquePage';
 import { PrecificacaoPage } from '../pages/PrecificacaoPage';
 import { ImportarPage } from '../pages/ImportarPage';
 import { FiadoPage } from '../pages/FiadoPage';
+import { PromocoesPage } from '../pages/PromocoesPage';
 import { HistoricoPage } from '../pages/HistoricoPage';
 import { RelatoriosPage } from '../pages/RelatoriosPage';
 import { ConfigPage } from '../pages/ConfigPage';
@@ -25,7 +27,9 @@ import { AjudaPage } from '../pages/AjudaPage';
 export function App() {
   const [dbError, setDbError] = useState('');
   useEffect(() => {
-    db.open().catch((e) => setDbError(storageErrorMessage(e)));
+    db.open()
+      .then(() => ensureSystemData())
+      .catch((e) => setDbError(storageErrorMessage(e)));
     requestPersistence().catch(() => undefined);
   }, []);
   const operatorsCount = useLiveQuery(() => db.operators.count(), []);
@@ -170,6 +174,7 @@ function Gate() {
     precificacao: <PrecificacaoPage />,
     importar: <ImportarPage />,
     fiado: <FiadoPage />,
+    promocoes: <PromocoesPage />,
     historico: <HistoricoPage />,
     relatorios: <RelatoriosPage />,
     config: <ConfigPage />,

@@ -43,6 +43,7 @@ export function defaultSettings(): StoreSettings {
     allowNegativeStock: true,
     fiadoRequiresAdmin: true,
     maxDiscountBpWithoutAdmin: 1000,
+    allowPromoStacking: false,
     shortcutsEnabled: true,
     shortcuts: { ...DEFAULT_SHORTCUTS },
     fiscal: {

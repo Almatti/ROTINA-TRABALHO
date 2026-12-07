@@ -1,6 +1,8 @@
 // Indicadores e recorrência. Todas as definições estão documentadas aqui e na tela de Relatórios.
 //  - Vendas brutas: soma de (preço × qtd) dos itens de vendas concluídas, antes de descontos.
-//  - Descontos: soma dos descontos concedidos nos itens.
+//  - Vendas brutas já consideram o preço promocional/alterado da linha.
+//  - Promoções: diferença entre o preço de tabela e o promocional (informativo, fora das brutas).
+//  - Descontos: soma dos descontos manuais nos itens, incluindo a parte do desconto no total.
 //  - Vendas líquidas (faturamento): brutas − descontos − devoluções. Vendas canceladas não entram.
 //  - Recebido: pagamentos ativos (exceto fiado). Pendente: saldo de fiado em aberto.
 //  - Ticket médio: vendas líquidas ÷ nº de vendas concluídas.
@@ -24,6 +26,9 @@ export interface SalesKpis {
   marginEstimateCents: number;
   marginEstimateBp: number | null;
   fiadoCents: number;
+  promoDiscountCents: number;
+  saleDiscountCents: number;
+  priceChangeCount: number;
 }
 
 export function returnedCents(sale: Sale): number {
@@ -57,6 +62,9 @@ export function kpis(sales: Sale[]): SalesKpis {
     costCents: cost,
     costKnown,
     marginEstimateCents: net - cost,
+    promoDiscountCents: sum(done.flatMap((s) => s.items.map((i) => i.promoDiscountCents ?? 0))),
+    saleDiscountCents: sum(done.map((s) => s.saleDiscountCents ?? 0)),
+    priceChangeCount: done.reduce((a, s) => a + s.items.filter((i) => i.priceOverride && !i.stockMovedAtLaunch).length, 0),
     marginEstimateBp: net > 0 ? Math.round(((net - cost) / net) * 10000) : null,
     fiadoCents: sum(done.map((s) => s.fiadoCents)),
   };

@@ -7,6 +7,7 @@ import type {
   AuditLog,
   CashMovement,
   CashSession,
+  CreditEntry,
   Category,
   Customer,
   FeeSchedule,
@@ -17,6 +18,7 @@ import type {
   Payment,
   PaymentMethod,
   PriceHistory,
+  Promotion,
   Product,
   PurchaseDoc,
   Receivable,
@@ -30,7 +32,7 @@ import type {
 } from '../domain/types';
 
 export const DB_NAME = 'pdv-varejo';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export class PdvDB extends Dexie {
   settings!: Table<StoreSettings, string>;
@@ -57,10 +59,12 @@ export class PdvDB extends Dexie {
   purchases!: Table<PurchaseDoc, string>;
   drafts!: Table<SaleDraft, string>;
   audit!: Table<AuditLog, string>;
+  promotions!: Table<Promotion, string>;
+  credits!: Table<CreditEntry, string>;
 
   constructor(name = DB_NAME) {
     super(name);
-    this.version(SCHEMA_VERSION).stores({
+    this.version(1).stores({
       settings: 'id',
       meta: 'key',
       operators: 'id, name, active',
@@ -85,6 +89,11 @@ export class PdvDB extends Dexie {
       purchases: 'id, accessKey, supplierId, importedAt',
       drafts: 'id, status, updatedAt',
       audit: 'id, at, entity, entityId, action',
+    });
+    // v2: campanhas promocionais e haver (crédito) do cliente.
+    this.version(2).stores({
+      promotions: 'id, status, startsAt, endsAt, updatedAt',
+      credits: 'id, customerId, kind, at',
     });
   }
 }
@@ -114,6 +123,8 @@ export const TABLE_NAMES = [
   'purchases',
   'drafts',
   'audit',
+  'promotions',
+  'credits',
 ] as const;
 export type TableName = (typeof TABLE_NAMES)[number];
 

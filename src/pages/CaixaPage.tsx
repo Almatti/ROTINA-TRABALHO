@@ -144,6 +144,7 @@ function OpenSession() {
             <dd>{formatBRL(summary.cashSalesCents)}</dd>
             <dt>+ Fiado recebido em dinheiro</dt>
             <dd>{formatBRL(summary.fiadoCashCents)}</dd>
+            {summary.creditCashCents > 0 && <><dt>+ Haver pago em dinheiro</dt><dd>{formatBRL(summary.creditCashCents)}</dd></>}
             <dt>+ Reforços / entradas</dt>
             <dd>{formatBRL(summary.reinforcementsCents + summary.otherInCents)}</dd>
             <dt>− Sangrias</dt>

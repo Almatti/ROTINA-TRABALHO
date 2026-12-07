@@ -29,10 +29,11 @@ A câmera (leitura de código de barras) só funciona em `https://` ou `localhos
 
 | Tela | O que faz |
 |---|---|
-| **Vender** | <ul><li>Busca por nome, código interno ou código de barras.</li><li>Leitor USB/Bluetooth no modo teclado, ou câmera.</li><li>Carrinho com imagem, variação, desconto e subtotal.</li><li>Aviso de estoque negativo.</li><li>Código desconhecido: cadastrar o produto ou vincular o código a um existente.</li><li>Suspender e recuperar vendas.</li><li>O rascunho é salvo automaticamente.</li></ul> |
-| **Pagamento** | <ul><li>Formas configuráveis.</li><li>Dinheiro com troco.</li><li>Divisão por valor, por pessoa ou por itens, inclusive quantidades parciais. Cada unidade só pode ser paga uma vez.</li><li>Maquininha e parcelas, com taxa e líquido estimados.</li><li>“Pendurar conta / Fiado” com cliente, vencimento e autorização.</li></ul> |
+| **Vender** | <ul><li>Busca por nome, código interno ou código de barras.</li><li>Leitor USB/Bluetooth no modo teclado, ou câmera.</li><li>Carrinho com imagem, variação, desconto e subtotal.</li><li>Aviso de estoque negativo.</li><li>Código desconhecido: cadastrar o produto ou vincular o código a um existente.</li><li>Venda avulsa: descrição e valor manuais, sem criar produto e sem mexer no estoque (opcionalmente salva no cadastro, com dados fiscais pendentes).</li><li>Desconto por item ou no total, com valor original, desconto e valor final.</li><li>Alteração de preço só nesta venda, com a senha da proprietária; o cadastro só muda numa ação separada, também autorizada.</li><li>Promoções ativas aplicadas automaticamente.</li><li>Suspender e recuperar vendas.</li><li>O rascunho é salvo automaticamente.</li></ul> |
+| **Pagamento** | <ul><li>Formas configuráveis.</li><li>Dinheiro com troco.</li><li>Divisão por valor, por pessoa ou por itens, inclusive quantidades parciais. Cada unidade só pode ser paga uma vez.</li><li>Maquininha e parcelas, com taxa e líquido estimados.</li><li>“Pendurar conta / Fiado” com cliente, vencimento e autorização; pode abater do haver do cliente, mostrando saldo anterior, valor da compra, haver usado e saldo restante.</li><li>Pagamento com haver do cliente, com confirmação.</li></ul> |
 | **Caixa** | <ul><li>Abertura obrigatória.</li><li>Troco sugerido a partir do fechamento anterior. Pode ser editado, informando o motivo.</li><li>Sangria, reforço, saída e entrada avulsa.</li><li>Fechamento em 4 passos: contagem por cédulas e moedas, conferência (esperado × contado), destino (retirada + troco do dia seguinte) e resumo.</li></ul> |
-| **Fiado e clientes** | Contas em aberto, recebimentos parciais, quitação, cancelamento por administrador e histórico. |
+| **Contas de clientes** | <ul><li>Dois saldos separados: <b>Cliente deve</b> e <b>Cliente tem em haver</b>. Nunca se compensam sozinhos.</li><li>Extrato com data, hora, operador, valor, origem e saldos atualizados.</li><li>Lançar na conta produtos do catálogo ou valores avulsos (sem registrar venda).</li><li>Receber parcial ou total; compensar com haver (com confirmação); adicionar haver pago adiantado ou concedido por administrador.</li><li>Enviar itens selecionados ao PDV (veja as regras abaixo).</li></ul> |
+| **Promoções** | <ul><li>Campanhas com nome, produtos/variações, percentual, valor de desconto ou preço promocional e vigência.</li><li>Ativar, pausar, encerrar e consultar campanhas anteriores, com histórico.</li><li>Promoção abaixo da margem mínima: alerta com a margem de cada item e exige a senha da proprietária.</li><li>Não acumula com desconto manual, salvo se ativado em Configurações → Loja.</li></ul> |
 | **Histórico** | <ul><li>Vendas com filtros: data, hora, operador, forma de pagamento, situação, cliente, produto, categoria e valor.</li><li>Detalhe da venda, cancelamento e devolução parcial.</li><li>Valor efetivamente recebido da maquininha.</li><li>Trilha de auditoria.</li></ul> |
 | **Produtos** | <ul><li>Produto com variações: cada SKU tem códigos, imagem, custo, preço, estoque e dados fiscais próprios.</li><li>Foto local, reduzida para 800 px.</li><li>Histórico de preço.</li></ul> |
 | **Estoque** | <ul><li>Saldos com alertas: abaixo do mínimo, zerado e negativo.</li><li>Movimentações manuais com motivo.</li><li>Inventário com contagem, divergências e aplicação.</li></ul> |
@@ -73,6 +74,21 @@ Os atalhos podem ser alterados em Configurações → Atalhos.
   - É uma média histórica, não uma previsão.
 - **Valores** em centavos inteiros; percentuais em pontos-base (1% = 100). Isso evita erros de arredondamento.
 
+## Contas de clientes: regras
+
+- **Venda a prazo** (fiado de venda concluída): ao enviar ao PDV, ele faz um *recebimento* que liquida a venda original. Não cria venda nova, não duplica receita e não baixa estoque de novo.
+- **Lançamento sem venda**: ao enviar ao PDV, os itens viram uma venda nova, paga na hora ou deixada na conta. O que já tinha sido pago aparece como “Já pago na conta”.
+- Produto do catálogo lançado na conta **baixa o estoque no lançamento** (a mercadoria saiu da loja) e não baixa de novo na conversão. Cancelar o lançamento devolve ao estoque.
+- Não é permitido misturar os dois tipos no mesmo envio.
+- Toda baixa fica ligada ao item e ao pagamento correspondentes.
+
+## Senha de autorização da proprietária
+
+- Usada para alterar preço no PDV, atualizar o cadastro a partir do PDV e ativar promoção abaixo da margem mínima.
+- A senha inicial foi informada por você. Ela **não está gravada em texto** no código nem no banco: fica só o hash PBKDF2-SHA256 (210 mil iterações, com sal). Troque em Configurações → Loja.
+- 5 tentativas erradas bloqueiam por 5 minutos. Tentativas erradas ficam na auditoria.
+- **Limitação:** é um controle operacional local. Quem tem acesso ao navegador e às ferramentas de desenvolvedor pode contornar. Antes do uso online, ela deve ser substituída por uma credencial segura verificada no servidor (marcada no código como `mustReplaceBeforeOnline`).
+
 ## Modelo de dados (IndexedDB, `src/data/db.ts`)
 
 | Grupo | Tabelas |
@@ -82,7 +98,8 @@ Os atalhos podem ser alterados em Configurações → Atalhos.
 | Vendas e recebimentos | `paymentMethods`, `acquirers`, `feeSchedules`, `sales` (itens e divisões embutidos), `payments`, `receivables`, `receivableEvents` |
 | Caixa | `cashSessions`, `cashMovements` (`physicalCash` indica o que entra na gaveta) |
 | Estoque e compras | `stockMovements`, `inventories`, `purchases` (índice `accessKey` contra duplicidade) |
-| Sistema | `drafts`, `audit`, `meta` |
+| Contas e promoções | `credits` (extrato do haver, valores com sinal), `promotions` |
+| Sistema | `drafts`, `audit`, `meta` (inclui o hash da senha da proprietária) |
 
 - Os tipos estão em `src/domain/types.ts`.
 - Toda gravação passa pelos serviços em `src/services/*`. Cada operação roda em uma transação e gera um registro de auditoria.
@@ -108,6 +125,7 @@ Configurações → Backup:
 - Os dados fiscais dos produtos começam como **pendentes de revisão**.
   - Os que vêm da NF-e de compra são marcados com origem “nf-e de compra”.
   - O sistema não classifica tributação pelo nome do produto.
+- Item avulso não tem dados fiscais: fica registrado como pendência fiscal da venda e não poderá constar em NFC-e quando a emissão for habilitada.
 - As taxas da maquininha de demonstração são **exemplos**. Cadastre as taxas reais do seu contrato.
 
 ## Para emitir NFC-e no futuro (depende de você / contabilidade)

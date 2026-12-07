@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, Download, Info, Printer, TrendingDown, TrendingUp, Minus } from 'lucide-react';
 import { db } from '../data/db';
 import type { Sale } from '../domain/types';
-import { addDays, daysBetweenInclusive, dayEndISO, dayStartISO, fmtDate, localDay } from '../domain/dates';
+import { addDays, daysBetweenInclusive, dayEndISO, dayStartISO, fmtDate, fmtDateTime, localDay } from '../domain/dates';
 import { formatBRL, formatBp, formatQty, roundCents, sum } from '../domain/money';
 import { byPaymentMethod, kpis, recurrence, returnedCents, salesSeries, type Bucket } from '../domain/reports';
 import { centsToCsv, downloadText, toCsv } from '../domain/csv';
@@ -106,6 +106,36 @@ function delta(cur: number, prev: number) {
   return <span style={{ color: d >= 0 ? 'var(--ok)' : 'var(--danger)' }}>{d >= 0 ? '▲' : '▼'} {Math.abs(d).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% vs. anterior</span>;
 }
 
+function PriceChanges({ sales, operators }: { sales: Sale[]; operators: { id: string; name: string }[] }) {
+  const rows = sales
+    .filter((s) => s.status === 'concluida')
+    .flatMap((s) => s.items.filter((i) => i.priceOverride && !i.stockMovedAtLaunch).map((i) => ({ s, i, o: i.priceOverride! })));
+  if (!rows.length) return null;
+  const name = (id: string) => operators.find((o) => o.id === id)?.name ?? '—';
+  return (
+    <Card title="Alterações de preço no PDV" sub="Valem só para a venda; o catálogo não muda.">
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th>Data e hora</th><th>Venda</th><th>Produto</th><th className="num">Preço original</th><th className="num">Novo preço</th><th>Operador</th><th>Motivo</th></tr></thead>
+          <tbody>
+            {rows.map(({ s, i, o }) => (
+              <tr key={i.id}>
+                <td className="small">{fmtDateTime(o.authorizedAt)}</td>
+                <td className="small">nº {s.number}</td>
+                <td className="small">{i.name}{i.variantName ? ` – ${i.variantName}` : ''}</td>
+                <td className="num">{formatBRL(o.originalCents)}</td>
+                <td className="num strong">{formatBRL(o.newCents)}</td>
+                <td className="small">{name(o.operatorId)}</td>
+                <td className="small">{o.reason || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
 function Geral({ k, kp, sales, from, to, bucket, setBucket, payments, operators }: { k: ReturnType<typeof kpis>; kp: ReturnType<typeof kpis>; sales: Sale[]; from: string; to: string; bucket: Bucket; setBucket: (b: Bucket) => void; payments: import('../domain/types').Payment[]; operators: { id: string; name: string }[] }) {
   const series = salesSeries(sales, from, to, bucket);
   const byOp = operators.map((o) => {
@@ -121,13 +151,16 @@ function Geral({ k, kp, sales, from, to, bucket, setBucket, payments, operators 
         <Stat label="Ticket médio" value={formatBRL(k.avgTicketCents)} hint={delta(k.avgTicketCents, kp.avgTicketCents)} />
         <Stat label="Margem estimada" value={k.marginEstimateBp == null ? '—' : formatBp(k.marginEstimateBp)} hint={`${formatBRL(k.marginEstimateCents)}${k.costKnown ? '' : ' · há itens sem custo'}`} />
         <Stat label="Vendas brutas" value={formatBRL(k.grossCents)} hint="Antes de descontos" />
-        <Stat label="Descontos" value={formatBRL(k.discountCents)} />
+        <Stat label="Descontos" value={formatBRL(k.discountCents)} hint={k.saleDiscountCents ? `${formatBRL(k.saleDiscountCents)} no total da venda` : 'Itens e total da venda'} />
+        <Stat label="Promoções aplicadas" value={formatBRL(k.promoDiscountCents)} hint="Tabela − preço promocional" />
+        <Stat label="Preços alterados no PDV" value={k.priceChangeCount} hint="Com senha da proprietária" />
         <Stat label="Devoluções" value={formatBRL(k.returnsCents)} />
         <Stat label="Vendido no fiado" value={formatBRL(k.fiadoCents)} hint="Pendente ≠ recebido" />
       </div>
       <Card title="Vendas no período" actions={<Tabs value={bucket} onChange={setBucket} items={[{ value: 'dia', label: 'Dia' }, { value: 'semana', label: 'Semana' }, { value: 'mes', label: 'Mês' }]} />}>
         {series.length > 1 ? <AreaChart data={series.map((s) => ({ label: bucket === 'mes' ? s.key.slice(5) + '/' + s.key.slice(2, 4) : fmtDate(s.key).slice(0, 5), value: s.netCents }))} format={formatBRL} height={220} /> : <BarChart data={series.map((s) => ({ label: s.key, value: s.netCents }))} format={formatBRL} />}
       </Card>
+      <PriceChanges sales={sales} operators={operators} />
       <div className="grid cols-2">
         <Card title="Por forma de pagamento" sub="Recebido (bruto) · taxas estimadas" actions={<Button size="sm" variant="ghost" onClick={() => downloadText('formas_pagamento.csv', toCsv([['Forma', 'Qtd', 'Bruto', 'Taxa est.', 'Líquido est.'], ...pm.map((r) => [r.name, r.count, centsToCsv(r.grossCents), centsToCsv(r.feeCents), centsToCsv(r.netCents)])]))}><Download size={14} /></Button>}>
           {pm.length ? <div className="table-wrap"><table className="table"><thead><tr><th>Forma</th><th className="num">Qtd</th><th className="num">Bruto</th><th className="num">Líquido est.</th></tr></thead><tbody>{pm.map((r) => <tr key={r.name}><td className="small">{r.name}</td><td className="num">{r.count}</td><td className="num">{formatBRL(r.grossCents)}</td><td className="num">{formatBRL(r.netCents)}</td></tr>)}</tbody></table></div> : <Empty title="Sem pagamentos" />}

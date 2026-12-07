@@ -1,24 +1,30 @@
 // Tela de venda rápida: busca/leitor/câmera → carrinho → pagamento.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle, Barcode, Camera, Minus, Pause, Percent, Play, Plus, ScanLine, Search, ShoppingCart, Trash2, Wallet, X } from 'lucide-react';
+import { AlertTriangle, Barcode, BookmarkPlus, Camera, FilePlus2, HandCoins, Minus, Pause, Percent, Play, Plus, ScanLine, Search, ShoppingCart, Tag, Trash2, UserRound, Wallet, X } from 'lucide-react';
 import { db, uid } from '../../data/db';
 import type { DraftItem, SaleDraft } from '../../domain/types';
-import { allocationState, buildLines, cartTotals } from '../../domain/cart';
+import { bestPromoFor } from '../../domain/promo';
+import { fiscalIssuesForItem } from '../../integrations/fiscal';
+import { allocationState, buildLines, cartTotals, saleDiscountBase, type CartLine } from '../../domain/cart';
 import { formatBRL, formatBp, formatQty, roundCents } from '../../domain/money';
 import { fmtDateTime } from '../../domain/dates';
 import { useApp } from '../../app/context';
-import { searchCatalog, useCatalog, useShortcuts, type CatalogEntry } from '../../app/hooks';
+import { searchCatalog, useActivePromos, useCatalog, useCustomerBalances, useLookups, useShortcuts, type CatalogEntry } from '../../app/hooks';
 import { CURRENT, discardDraft, emptyDraft, resumeDraft, saveDraft, suspendDraft } from '../../services/drafts';
 import { audit } from '../../services/core';
-import { Alert, Badge, Button, Empty, Field, Input, Modal, MoneyInput, NumberInput, Thumb, cx } from '../../ui/kit';
+import { saveAvulsoAsProduct, updatePrice } from '../../services/products';
+import { Alert, Badge, Button, Empty, Input, Modal, MoneyInput, NumberInput, Thumb, cx } from '../../ui/kit';
+import { AvulsoModal, CustomerPickModal, ItemDiscountModal, PriceModal, QtyPrompt, SaleDiscountModal } from './CartModals';
 import { PaymentModal } from './PaymentModal';
 import { CameraScanner } from './CameraScanner';
 import { AttachCodeModal } from './AttachCodeModal';
 
 export function PdvPage() {
-  const { operator, session, settings, go, toast, fail, confirm, requestAdmin } = useApp();
+  const { operator, session, settings, go, toast, fail, confirm, requestAdmin, requestOwner } = useApp();
   const { list, bySku, loaded } = useCatalog();
+  const { customers } = useLookups();
+  const promos = useActivePromos();
   const stored = useLiveQuery(async () => (await db.drafts.get(CURRENT)) ?? null, []);
   const suspended = useLiveQuery(() => db.drafts.where('status').equals('suspensa').toArray(), []) ?? [];
   const [draft, setDraft] = useState<SaleDraft | null>(null);
@@ -29,6 +35,10 @@ export function PdvPage() {
   const [camera, setCamera] = useState(false);
   const [attach, setAttach] = useState<string | null>(null);
   const [discountFor, setDiscountFor] = useState<DraftItem | null>(null);
+  const [priceFor, setPriceFor] = useState<DraftItem | null>(null);
+  const [avulso, setAvulso] = useState(false);
+  const [saleDiscount, setSaleDiscount] = useState(false);
+  const [pickCustomer, setPickCustomer] = useState(false);
   const [showSuspended, setShowSuspended] = useState(false);
   const [flash, setFlash] = useState('');
   const [notFound, setNotFound] = useState('');
@@ -48,17 +58,40 @@ export function PdvPage() {
     [fail],
   );
 
-  const lines = useMemo(() => (draft ? buildLines(draft.items, (id) => bySku.get(id)?.sku.priceCents ?? 0) : []), [draft, bySku]);
+  const nowKey = new Date().toISOString().slice(0, 16); // recalcula promoções a cada minuto de uso
+  const lines = useMemo(
+    () =>
+      draft
+        ? buildLines(draft.items, {
+            skuPrice: (id) => bySku.get(id)?.sku.priceCents ?? 0,
+            promoFor: (id, price) => bestPromoFor(promos, id, price, new Date().toISOString()),
+            saleDiscountCents: draft.saleDiscountCents ?? 0,
+            allowPromoStacking: settings.allowPromoStacking,
+          })
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draft, bySku, promos, settings.allowPromoStacking, nowKey],
+  );
+  const lineOf = (id: string) => lines.find((l) => l.id === id) as CartLine;
+  const labelOf = (it: DraftItem) => ((it.kind ?? 'sku') === 'avulso' ? it.description ?? 'Item avulso' : bySku.get(it.skuId)?.label ?? 'Produto removido');
+  const isRecebimento = draft?.mode === 'recebimento';
+  const balances = useCustomerBalances(draft?.customerId ?? '');
+  const recRows = useLiveQuery(async () => (draft?.receivables?.length ? (await db.receivables.bulkGet(draft.receivables.map((r) => r.receivableId))).filter(Boolean) : []), [draft?.receivables?.map((r) => r.receivableId).join(',')]) ?? [];
+  const recTotal = (draft?.receivables ?? []).reduce((a, r) => a + r.amountCents, 0);
   const totals = cartTotals(lines);
   const alloc = useMemo(() => (draft ? allocationState(lines, draft.shares) : []), [lines, draft]);
-  const qtyInCart = (skuId: string) => (draft?.items ?? []).filter((i) => i.skuId === skuId).reduce((a, i) => a + i.qty, 0);
+  const qtyInCart = (skuId: string) => (draft?.items ?? []).filter((i) => i.skuId === skuId && !i.stockMovedAtLaunch).reduce((a, i) => a + i.qty, 0);
+  const fiscalIssues = useMemo(() => (draft ? draft.items.flatMap((it) => fiscalIssuesForItem(it.kind ?? 'sku', bySku.get(it.skuId)?.sku, labelOf(it))) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draft, bySku]);
 
   const addSku = useCallback(
     (e: CatalogEntry, qty = 1) => {
       if (!draft) return;
+      if (draft.mode === 'recebimento') return toast('warn', 'Este carrinho é um recebimento de conta. Conclua ou cancele o recebimento antes de vender produtos.');
       if (!e.sku.active || !e.product.active) return toast('warn', `"${e.label}" está desativado. Reative no cadastro para vender.`);
       if (!e.sku.priceCents) toast('warn', `"${e.label}" está sem preço de venda cadastrado.`);
-      const existing = draft.items.find((i) => i.skuId === e.sku.id && !alloc.find((a) => a.itemId === i.id && a.allocatedQty > 0));
+      const existing = draft.items.find((i) => i.skuId === e.sku.id && !i.priceOverride && !i.fromReceivableId && !alloc.find((a) => a.itemId === i.id && a.allocatedQty > 0));
       let items: DraftItem[];
       let lineId: string;
       if (existing) {
@@ -66,7 +99,7 @@ export function PdvPage() {
         items = draft.items.map((i) => (i.id === existing.id ? { ...i, qty: +(i.qty + qty).toFixed(3) } : i));
       } else {
         lineId = uid();
-        items = [...draft.items, { id: lineId, skuId: e.sku.id, qty, discountCents: 0 }];
+        items = [...draft.items, { id: lineId, kind: 'sku', skuId: e.sku.id, qty, discountCents: 0 }];
       }
       update({ ...draft, items, operatorId: draft.operatorId || operator?.id || '' });
       const after = e.sku.stockQty - (qtyInCart(e.sku.id) + qty);
@@ -141,7 +174,7 @@ export function PdvPage() {
   }, [q, list]);
 
   const startPayment = () => {
-    if (!draft?.items.length) return toast('info', 'Adicione produtos ao carrinho.');
+    if (isRecebimento ? !recTotal : !draft?.items.length) return toast('info', isRecebimento ? 'Nada a receber.' : 'Adicione produtos ao carrinho.');
     if (!session) {
       toast('warn', 'Abra o caixa para receber pagamentos.');
       return go('caixa');
@@ -150,9 +183,9 @@ export function PdvPage() {
   };
 
   const clearCart = async () => {
-    if (!draft || !draft.items.length) return;
+    if (!draft || (!draft.items.length && !draft.receivables?.length && !draft.customerId)) return;
     if (draft.payments.length || draft.fiado) return toast('warn', 'Há pagamentos registrados nesta venda. Remova-os na tela de pagamento (com motivo) antes de limpar.');
-    const r = await confirm({ title: 'Limpar carrinho', message: `Descartar ${draft.items.length} item(ns) desta venda?`, danger: true, confirmLabel: 'Limpar' });
+    const r = await confirm({ title: isRecebimento ? 'Cancelar recebimento' : 'Limpar carrinho', message: isRecebimento ? 'Os itens continuam em aberto na conta do cliente.' : `Descartar ${draft.items.length} item(ns) desta venda? Itens vindos da conta do cliente voltam a ficar em aberto na conta.`, danger: true, confirmLabel: 'Limpar' });
     if (!r) return;
     await discardDraft(operator!.id, CURRENT, 'Carrinho limpo pelo operador');
     setDraft(emptyDraft(operator?.id));
@@ -169,7 +202,32 @@ export function PdvPage() {
     const a = alloc.find((x) => x.itemId === it.id);
     if (a && qty < a.allocatedQty) return toast('warn', `Quantidade não pode ser menor que a já atribuída a pagamentos (${formatQty(a.allocatedQty)}).`);
     if (qty <= 0) return removeLine(it);
-    update({ ...draft!, items: draft!.items.map((i) => (i.id === it.id ? { ...i, qty, discountCents: Math.min(i.discountCents, roundCents((bySku.get(i.skuId)?.sku.priceCents ?? 0) * qty)) } : i)) });
+    if (it.fromReceivableId) return toast('warn', 'A quantidade de um item vindo da conta não pode ser alterada aqui. Remova o item se necessário.');
+    const unit = lineOf(it.id)?.unitPriceCents ?? 0;
+    update({ ...draft!, items: draft!.items.map((i) => (i.id === it.id ? { ...i, qty, discountCents: Math.min(i.discountCents, roundCents(unit * qty)) } : i)) });
+  };
+
+  const addAvulso = async (v: { description: string; priceCents: number; qty: number; saveToCatalog: boolean }) => {
+    if (!draft) return;
+    const id = uid();
+    update({ ...draft, items: [...draft.items, { id, kind: 'avulso', skuId: '', qty: v.qty, discountCents: 0, description: v.description, avulsoPriceCents: v.priceCents }], operatorId: draft.operatorId || operator?.id || '' });
+    setAvulso(false);
+    setFlash(id);
+    setTimeout(() => setFlash(''), 900);
+    if (v.saveToCatalog) {
+      try {
+        await saveAvulsoAsProduct(operator!.id, { name: v.description, priceCents: v.priceCents });
+        toast('success', `"${v.description}" também foi salvo no cadastro (sem estoque, dados fiscais pendentes). Nesta venda ele segue como avulso.`);
+      } catch (e) {
+        fail(e);
+      }
+    }
+  };
+
+  const openDiscount = (it: DraftItem) => {
+    const l = lineOf(it.id);
+    if (l?.promoId && !settings.allowPromoStacking) return toast('warn', `"${labelOf(it)}" está na promoção "${l.promoName}". Promoção e desconto manual não se acumulam (pode ser habilitado em Configurações).`);
+    setDiscountFor(it);
   };
 
   useShortcuts({
@@ -184,30 +242,58 @@ export function PdvPage() {
     <section className="card cart" aria-label="Carrinho">
       <div className="cart-head">
         <ShoppingCart size={20} />
-        <h3 className="grow">Carrinho</h3>
-        <Badge>{formatQty(totals.itemsCount)} {totals.itemsCount === 1 ? 'item' : 'itens'}</Badge>
+        <h3 className="grow">{isRecebimento ? 'Recebimento de conta' : 'Carrinho'}</h3>
+        {!isRecebimento && <Badge>{formatQty(totals.itemsCount)} {totals.itemsCount === 1 ? 'item' : 'itens'}</Badge>}
         {suspended.length > 0 && (
           <Button size="sm" variant="ghost" onClick={() => setShowSuspended(true)} title="Vendas suspensas">
             <Play size={14} /> {suspended.length}
           </Button>
         )}
       </div>
+      <button className="cart-customer" onClick={() => (isRecebimento || draft.items.some((i) => i.fromReceivableId) ? toast('info', 'O cliente desta conta não pode ser trocado.') : setPickCustomer(true))}>
+        <UserRound size={16} />
+        <span className="grow ellipsis">{draft.customerId ? customers.find((c) => c.id === draft.customerId)?.name ?? 'Cliente' : 'Adicionar cliente (opcional)'}</span>
+        {draft.customerId && balances.deveCents > 0 && <Badge tone="warn">deve {formatBRL(balances.deveCents)}</Badge>}
+        {draft.customerId && balances.haverCents > 0 && <Badge tone="ok">haver {formatBRL(balances.haverCents)}</Badge>}
+      </button>
       <div className="cart-items">
-        {draft.items.length === 0 ? (
+        {isRecebimento ? (
+          (draft.receivables ?? []).map((dr) => {
+            const r = recRows.find((x) => x!.id === dr.receivableId);
+            return (
+              <div key={dr.receivableId} className="cart-line">
+                <div className="thumb"><HandCoins size={20} /></div>
+                <div style={{ minWidth: 0 }}>
+                  <div className="strong small ellipsis">{r?.description ?? 'Conta'}</div>
+                  <div className="tiny muted">Saldo devedor {formatBRL(r?.balanceCents ?? 0)}{r?.saleNumber ? ` · liquida a venda nº ${r.saleNumber}` : ''}</div>
+                  <div style={{ maxWidth: 170, marginTop: 6 }}>
+                    <MoneyInput value={dr.amountCents} onChange={(c) => update({ ...draft, receivables: draft.receivables!.map((x) => (x.receivableId === dr.receivableId ? { ...x, amountCents: Math.min(c, r?.balanceCents ?? c) } : x)) })} aria-label="Valor a receber" />
+                  </div>
+                </div>
+                <div className="stack" style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <span className="num strong">{formatBRL(dr.amountCents)}</span>
+                  <Button size="sm" variant="ghost" icon disabled={draft.payments.length > 0} onClick={() => update({ ...draft, receivables: draft.receivables!.filter((x) => x.receivableId !== dr.receivableId) })} aria-label="Remover"><Trash2 size={14} /></Button>
+                </div>
+              </div>
+            );
+          })
+        ) : draft.items.length === 0 ? (
           <Empty icon={<ScanLine size={26} />} title="Carrinho vazio">
             <span className="small">Leia um código de barras ou busque pelo nome/código.</span>
           </Empty>
         ) : (
           draft.items.map((it) => {
-            const e = bySku.get(it.skuId);
-            const l = lines.find((x) => x.id === it.id)!;
+            const isAvulso = (it.kind ?? 'sku') === 'avulso';
+            const e = isAvulso ? undefined : bySku.get(it.skuId);
+            const l = lineOf(it.id);
             const a = alloc.find((x) => x.itemId === it.id);
             const stockAfter = (e?.sku.stockQty ?? 0) - qtyInCart(it.skuId);
+            const gross = roundCents(l.unitPriceCents * l.qty);
             return (
               <div key={it.id} className={cx('cart-line', flash === it.id && 'flash')}>
-                <Thumb imageId={e?.sku.imageId || e?.product.imageId} />
+                {isAvulso ? <div className="thumb"><FilePlus2 size={20} /></div> : <Thumb imageId={e?.sku.imageId || e?.product.imageId} />}
                 <div style={{ minWidth: 0 }}>
-                  <div className="strong small ellipsis" title={e?.label}>{e?.product.name ?? 'Produto removido'}</div>
+                  <div className="strong small ellipsis" title={labelOf(it)}>{isAvulso ? it.description : e?.product.name ?? 'Produto removido'}</div>
                   {e?.sku.variantName && <div className="tiny muted ellipsis">{e.sku.variantName}</div>}
                   <div className="row" style={{ gap: 6, marginTop: 6 }}>
                     <div className="qty">
@@ -219,19 +305,38 @@ export function PdvPage() {
                         <Plus size={14} />
                       </button>
                     </div>
-                    <span className="tiny muted">× {formatBRL(l.unitPriceCents)}</span>
+                    <span className="tiny muted">
+                      × {l.unitPriceCents !== l.originalUnitCents && <s className="muted">{formatBRL(l.originalUnitCents)}</s>} {formatBRL(l.unitPriceCents)}
+                    </span>
                   </div>
                   <div className="row" style={{ gap: 4, marginTop: 4 }}>
-                    {stockAfter < 0 && <Badge tone="warn"><AlertTriangle size={11} /> estoque {formatQty(stockAfter)}</Badge>}
-                    {it.discountCents > 0 && <Badge>−{formatBRL(it.discountCents)}</Badge>}
+                    {isAvulso && <Badge>avulso</Badge>}
+                    {it.fromReceivableId && <Badge tone="solid">da conta</Badge>}
+                    {l.promoId && <Badge tone="ok"><Tag size={11} /> {l.promoName}</Badge>}
+                    {l.overridden && !it.fromReceivableId && <Badge tone="warn">preço alterado</Badge>}
+                    {!isAvulso && !it.stockMovedAtLaunch && stockAfter < 0 && <Badge tone="warn"><AlertTriangle size={11} /> estoque {formatQty(stockAfter)}</Badge>}
+                    {l.itemDiscountCents > 0 && <Badge>desc. −{formatBRL(l.itemDiscountCents)}</Badge>}
+                    {l.saleDiscountShareCents > 0 && <Badge>desc. total −{formatBRL(l.saleDiscountShareCents)}</Badge>}
                     {a && a.allocatedQty > 0 && <Badge tone={a.status === 'pago' ? 'ok' : 'warn'}>{a.status === 'pago' ? 'atribuído' : 'parcial'}</Badge>}
                     {e && !e.sku.priceCents && <Badge tone="danger">sem preço</Badge>}
                   </div>
                 </div>
                 <div className="stack" style={{ alignItems: 'flex-end', gap: 4 }}>
+                  {(l.promoDiscountCents > 0 || l.discountCents > 0) && <s className="tiny muted num">{formatBRL(roundCents(l.originalUnitCents * l.qty))}</s>}
                   <span className="num strong">{formatBRL(l.totalCents)}</span>
                   <div className="row nowrap" style={{ gap: 2 }}>
-                    <Button size="sm" variant="ghost" icon onClick={() => setDiscountFor(it)} aria-label="Desconto" title="Desconto">
+                    {isAvulso ? (
+                      <Button size="sm" variant="ghost" icon title="Salvar no cadastro" aria-label="Salvar no cadastro de produtos" onClick={async () => {
+                        const r = await confirm({ title: 'Salvar no cadastro', message: `Criar o produto "${it.description}" por ${formatBRL(it.avulsoPriceCents ?? 0)}, sem estoque e com dados fiscais pendentes? Nesta venda o item continua como avulso.`, confirmLabel: 'Salvar produto' });
+                        if (!r) return;
+                        try { await saveAvulsoAsProduct(operator!.id, { name: it.description ?? '', priceCents: it.avulsoPriceCents ?? 0 }); toast('success', 'Produto salvo no cadastro.'); } catch (err) { fail(err); }
+                      }}><BookmarkPlus size={14} /></Button>
+                    ) : !it.fromReceivableId && (
+                      <Button size="sm" variant="ghost" icon onClick={() => (a && a.allocatedQty > 0 ? toast('warn', 'Item já atribuído a pagamento: desfaça a parcela antes.') : setPriceFor(it))} aria-label="Alterar preço" title="Alterar preço (senha da proprietária)">
+                        <Tag size={14} />
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" icon onClick={() => openDiscount(it)} aria-label="Desconto" title={`Desconto (valor do item ${formatBRL(gross)})`}>
                       <Percent size={14} />
                     </Button>
                     <Button size="sm" variant="ghost" icon onClick={() => removeLine(it)} aria-label="Remover item" title="Remover">
@@ -245,15 +350,43 @@ export function PdvPage() {
         )}
       </div>
       <div className="cart-total">
-        <div className="total-line">
-          <span>Subtotal</span>
-          <span className="num">{formatBRL(totals.subtotalCents)}</span>
-        </div>
-        {totals.discountCents > 0 && (
-          <div className="total-line">
-            <span>Descontos</span>
-            <span className="num">−{formatBRL(totals.discountCents)}</span>
-          </div>
+        {!isRecebimento && (
+          <>
+            <div className="total-line">
+              <span>Valor original</span>
+              <span className="num">{formatBRL(totals.originalCents)}</span>
+            </div>
+            {totals.promoDiscountCents > 0 && (
+              <div className="total-line">
+                <span>Promoções</span>
+                <span className="num">−{formatBRL(totals.promoDiscountCents)}</span>
+              </div>
+            )}
+            {totals.originalCents - totals.promoDiscountCents !== totals.subtotalCents && (
+              <div className="total-line">
+                <span>Ajustes de preço autorizados</span>
+                <span className="num">{(() => { const d = totals.subtotalCents - (totals.originalCents - totals.promoDiscountCents); return (d > 0 ? '+' : '−') + formatBRL(Math.abs(d)); })()}</span>
+              </div>
+            )}
+            {totals.itemDiscountCents > 0 && (
+              <div className="total-line">
+                <span>Descontos nos itens</span>
+                <span className="num">−{formatBRL(totals.itemDiscountCents)}</span>
+              </div>
+            )}
+            {totals.saleDiscountCents > 0 && (
+              <div className="total-line">
+                <span>Desconto no total</span>
+                <span className="num">−{formatBRL(totals.saleDiscountCents)}</span>
+              </div>
+            )}
+            {(draft.priorPaidCents ?? 0) > 0 && (
+              <div className="total-line">
+                <span>Já pago na conta</span>
+                <span className="num">{formatBRL(draft.priorPaidCents ?? 0)}</span>
+              </div>
+            )}
+          </>
         )}
         {(draft.payments.length > 0 || draft.fiado) && (
           <div className="total-line">
@@ -263,16 +396,32 @@ export function PdvPage() {
         )}
         <div className="total-big">
           <span className="strong">Total</span>
-          <span className="v">{formatBRL(totals.totalCents)}</span>
+          <span className="v">{formatBRL(isRecebimento ? recTotal : totals.totalCents)}</span>
         </div>
-        <Button variant="primary" size="xl" block onClick={startPayment} disabled={!draft.items.length}>
+        {!isRecebimento && (draft.priorPaidCents ?? 0) > 0 && (
+          <div className="total-line strong">
+            <span>A pagar agora</span>
+            <span className="num">{formatBRL(Math.max(0, totals.totalCents - (draft.priorPaidCents ?? 0)))}</span>
+          </div>
+        )}
+        <Button variant="primary" size="xl" block onClick={startPayment} disabled={isRecebimento ? !recTotal : !draft.items.length}>
           <Wallet size={22} /> Pagamento {settings.shortcutsEnabled && <span className="kbd">{settings.shortcuts.pay}</span>}
         </Button>
         <div className="row mt" style={{ justifyContent: 'space-between' }}>
+          {!isRecebimento && (
+            <Button size="sm" variant="ghost" disabled={!draft.items.length} onClick={() => {
+              const base = saleDiscountBase(lines, settings.allowPromoStacking);
+              if (base <= 0) return toast('warn', 'Todos os itens estão em promoção: o desconto no total não se acumula com promoções.');
+              if (alloc.some((x) => x.allocatedQty > 0)) return toast('warn', 'Há itens atribuídos a parcelas de pagamento. Desfaça as parcelas antes de alterar o desconto.');
+              setSaleDiscount(true);
+            }}>
+              <Percent size={14} /> Desconto no total
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
-            disabled={!draft.items.length}
+            disabled={!draft.items.length || isRecebimento || draft.items.some((i) => i.fromReceivableId)}
             onClick={async () => {
               try {
                 await suspendDraft(operator!.id, draft, draft.label);
@@ -285,8 +434,8 @@ export function PdvPage() {
           >
             <Pause size={14} /> Suspender
           </Button>
-          <Button size="sm" variant="ghost" onClick={clearCart} disabled={!draft.items.length}>
-            <X size={14} /> Limpar {settings.shortcutsEnabled && <span className="kbd">{settings.shortcuts.newSale}</span>}
+          <Button size="sm" variant="ghost" onClick={clearCart} disabled={!draft.items.length && !isRecebimento && !draft.customerId}>
+            <X size={14} /> {isRecebimento ? 'Cancelar' : 'Limpar'} {settings.shortcutsEnabled && <span className="kbd">{settings.shortcuts.newSale}</span>}
           </Button>
         </div>
       </div>
@@ -341,12 +490,20 @@ export function PdvPage() {
               <Button variant="soft" size="lg" icon onClick={() => setCamera(true)} aria-label="Ler código com a câmera" title="Câmera">
                 <Camera size={20} />
               </Button>
+              <Button variant="soft" size="lg" onClick={() => (isRecebimento ? toast('warn', 'Conclua ou cancele o recebimento de conta primeiro.') : setAvulso(true))} title="Venda avulsa (descrição e valor manuais)">
+                <FilePlus2 size={18} /> <span className="hide-mobile">Avulso</span>
+              </Button>
             </form>
             <div className="scan-hint mt">
               <Barcode size={14} /> Leitor USB/Bluetooth: basta ler o código — o item entra automaticamente.
             </div>
           </div>
 
+          {isRecebimento && (
+            <Alert tone="info">
+              <b>Recebimento de conta.</b> As vendas a prazo selecionadas serão liquidadas: <b>nenhuma venda nova é criada</b>, a receita não é duplicada e o estoque não é alterado. Ajuste os valores no carrinho para receber parcialmente.
+            </Alert>
+          )}
           {notFound && (
             <Alert tone="warn">
               <div className="stack">
@@ -454,24 +611,94 @@ export function PdvPage() {
         </Modal>
       )}
 
-      {qtyPrompt && <QtyPrompt entry={qtyPrompt} onClose={() => setQtyPrompt(null)} onConfirm={(qn) => { addSku(qtyPrompt, qn); setQtyPrompt(null); }} />}
+      {qtyPrompt && <QtyPrompt entry={qtyPrompt} unitPriceCents={bestPromoFor(promos, qtyPrompt.sku.id, qtyPrompt.sku.priceCents, new Date().toISOString())?.unitPriceCents ?? qtyPrompt.sku.priceCents} onClose={() => setQtyPrompt(null)} onConfirm={(qn) => { addSku(qtyPrompt, qn); setQtyPrompt(null); }} />}
+      {avulso && <AvulsoModal onClose={() => setAvulso(false)} onAdd={addAvulso} />}
+      {pickCustomer && <CustomerPickModal currentId={draft.customerId} onClose={() => setPickCustomer(false)} onPick={(id) => {
+        if (draft.payments.some((p) => p.methodId === 'sys-haver')) return toast('warn', 'Há uso de haver registrado. Remova esse pagamento antes de trocar o cliente.');
+        update({ ...draft, customerId: id });
+        setPickCustomer(false);
+      }} />}
+      {priceFor && (() => {
+        const l = lineOf(priceFor.id);
+        const table = bySku.get(priceFor.skuId)?.sku.priceCents ?? 0;
+        return (
+          <PriceModal
+            label={labelOf(priceFor)}
+            tablePriceCents={table}
+            currentCents={l?.unitPriceCents ?? table}
+            overridden={!!priceFor.priceOverride}
+            canUpdateCatalog={!!priceFor.skuId}
+            onClose={() => setPriceFor(null)}
+            onRemove={async () => {
+              update({ ...draft, items: draft.items.map((i) => (i.id === priceFor.id ? { ...i, priceOverride: null } : i)) });
+              await audit(operator!.id, 'venda.preco_restaurado', 'draft', CURRENT, `Preço de "${labelOf(priceFor)}" voltou ao de tabela (${formatBRL(table)})`);
+              setPriceFor(null);
+            }}
+            onApply={async (newCents, reason) => {
+              const ok = await requestOwner(`Alterar o preço de "${labelOf(priceFor)}" de ${formatBRL(l?.unitPriceCents ?? table)} para ${formatBRL(newCents)} nesta venda.`);
+              if (!ok) return;
+              const ov = { originalCents: table, newCents, operatorId: operator!.id, authorizedAt: new Date().toISOString(), reason };
+              update({ ...draft, items: draft.items.map((i) => (i.id === priceFor.id ? { ...i, priceOverride: ov, discountCents: Math.min(i.discountCents, roundCents(newCents * i.qty)) } : i)) });
+              await audit(operator!.id, 'venda.preco_alterado_autorizado', 'draft', CURRENT, `Preço de "${labelOf(priceFor)}" alterado de ${formatBRL(table)} para ${formatBRL(newCents)} (só nesta venda). Motivo: ${reason}`, ov);
+              toast('success', 'Preço alterado somente nesta venda.');
+              setPriceFor(null);
+            }}
+            onUpdateCatalog={async (newCents) => {
+              const sku = bySku.get(priceFor.skuId)?.sku;
+              if (!sku) return;
+              const ok = await requestOwner(`Atualizar o preço de "${labelOf(priceFor)}" no CADASTRO de ${formatBRL(sku.priceCents)} para ${formatBRL(newCents)}.`);
+              if (!ok) return;
+              try {
+                await updatePrice(operator!.id, sku.id, sku.costCents, newCents, 'Atualizado a partir do PDV (autorizado pela proprietária)');
+                update({ ...draft, items: draft.items.map((i) => (i.id === priceFor.id ? { ...i, priceOverride: null } : i)) });
+                toast('success', 'Preço atualizado no cadastro.');
+                setPriceFor(null);
+              } catch (e) {
+                fail(e);
+              }
+            }}
+          />
+        );
+      })()}
+      {saleDiscount && (
+        <SaleDiscountModal
+          baseCents={saleDiscountBase(lines, settings.allowPromoStacking)}
+          currentCents={draft.saleDiscountCents ?? 0}
+          maxBp={settings.maxDiscountBpWithoutAdmin}
+          blockedPromo={!settings.allowPromoStacking && lines.some((l) => l.promoId)}
+          onClose={() => setSaleDiscount(false)}
+          onApply={async (cents) => {
+            const base = saleDiscountBase(lines, settings.allowPromoStacking);
+            if (base > 0 && (cents / base) * 10000 > settings.maxDiscountBpWithoutAdmin) {
+              const adm = await requestAdmin(`Desconto de ${formatBRL(cents)} no total, acima do limite de ${formatBp(settings.maxDiscountBpWithoutAdmin)}.`);
+              if (!adm) return;
+              await audit(adm, 'venda.desconto_autorizado', 'draft', CURRENT, `Desconto de ${formatBRL(cents)} no total autorizado`);
+            }
+            update({ ...draft, saleDiscountCents: Math.min(cents, base) });
+            await audit(operator!.id, 'venda.desconto_total', 'draft', CURRENT, `Desconto no total: ${formatBRL(Math.min(cents, base))} (valor original ${formatBRL(base)})`);
+            setSaleDiscount(false);
+          }}
+        />
+      )}
 
       {discountFor && (
-        <DiscountModal
-          item={discountFor}
-          unitPrice={bySku.get(discountFor.skuId)?.sku.priceCents ?? 0}
+        <ItemDiscountModal
+          label={labelOf(discountFor)}
+          grossCents={roundCents((lineOf(discountFor.id)?.unitPriceCents ?? 0) * discountFor.qty)}
+          currentCents={discountFor.discountCents}
           maxBp={settings.maxDiscountBpWithoutAdmin}
           onClose={() => setDiscountFor(null)}
           onApply={async (cents) => {
-            const gross = roundCents((bySku.get(discountFor.skuId)?.sku.priceCents ?? 0) * discountFor.qty);
+            const gross = roundCents((lineOf(discountFor.id)?.unitPriceCents ?? 0) * discountFor.qty);
             const a = alloc.find((x) => x.itemId === discountFor.id);
             if (a && a.allocatedQty > 0) return toast('warn', 'Item já atribuído a pagamento: desfaça a parcela antes de alterar o desconto.');
             if (gross > 0 && (cents / gross) * 10000 > settings.maxDiscountBpWithoutAdmin) {
               const adm = await requestAdmin(`Desconto de ${formatBRL(cents)} acima do limite de ${formatBp(settings.maxDiscountBpWithoutAdmin)}.`);
               if (!adm) return;
-              await audit(adm, 'venda.desconto_autorizado', 'draft', CURRENT, `Desconto de ${formatBRL(cents)} autorizado em ${bySku.get(discountFor.skuId)?.label}`);
+              await audit(adm, 'venda.desconto_autorizado', 'draft', CURRENT, `Desconto de ${formatBRL(cents)} autorizado em ${labelOf(discountFor)}`);
             }
             update({ ...draft, items: draft.items.map((i) => (i.id === discountFor.id ? { ...i, discountCents: Math.min(cents, gross) } : i)) });
+            if (cents > 0) await audit(operator!.id, 'venda.desconto_item', 'draft', CURRENT, `Desconto em "${labelOf(discountFor)}": ${formatBRL(gross)} − ${formatBRL(Math.min(cents, gross))} = ${formatBRL(gross - Math.min(cents, gross))}`);
             setDiscountFor(null);
           }}
         />
@@ -535,8 +762,10 @@ export function PdvPage() {
         <PaymentModal
           draft={draft}
           lines={lines}
-          catalog={bySku}
-          totalCents={totals.totalCents}
+          labelOf={(lineId) => { const it = draft.items.find((i) => i.id === lineId); return it ? labelOf(it) : ''; }}
+          totalCents={isRecebimento ? recTotal : totals.totalCents}
+          priorPaidCents={draft.priorPaidCents ?? 0}
+          fiscalIssues={fiscalIssues}
           onChange={update}
           onClose={() => setPaying(false)}
           onDone={() => {
@@ -550,39 +779,5 @@ export function PdvPage() {
         />
       )}
     </>
-  );
-}
-
-function QtyPrompt({ entry, onClose, onConfirm }: { entry: CatalogEntry; onClose: () => void; onConfirm: (q: number) => void }) {
-  const [qty, setQty] = useState(1);
-  return (
-    <Modal title={entry.label} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => qty > 0 && onConfirm(qty)}>Adicionar</Button></>}>
-      <Field label={`Quantidade (${entry.sku.unit || entry.product.unit})`} hint={`Preço: ${formatBRL(entry.sku.priceCents)} por ${entry.sku.unit}. Total: ${formatBRL(roundCents(entry.sku.priceCents * qty))}`}>
-        <NumberInput value={qty} min={0} onChange={setQty} autoFocus className="lg" onKeyDown={(e) => e.key === 'Enter' && qty > 0 && onConfirm(qty)} />
-      </Field>
-    </Modal>
-  );
-}
-
-function DiscountModal({ item, unitPrice, maxBp, onClose, onApply }: { item: DraftItem; unitPrice: number; maxBp: number; onClose: () => void; onApply: (c: number) => void }) {
-  const gross = roundCents(unitPrice * item.qty);
-  const [cents, setCents] = useState(item.discountCents);
-  const pct = gross ? (cents / gross) * 100 : 0;
-  return (
-    <Modal title="Desconto no item" onClose={onClose} footer={<><Button variant="ghost" onClick={() => onApply(0)}>Remover desconto</Button><Button variant="primary" onClick={() => onApply(cents)}>Aplicar</Button></>}>
-      <div className="stack">
-        <Field label="Valor do desconto" hint={`Bruto do item ${formatBRL(gross)} · ${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}>
-          <MoneyInput value={cents} onChange={(c) => setCents(Math.min(c, gross))} autoFocus />
-        </Field>
-        <div className="row">
-          {[5, 10, 15].map((p) => (
-            <button key={p} className="chip" onClick={() => setCents(roundCents((gross * p) / 100))}>
-              {p}%
-            </button>
-          ))}
-        </div>
-        <p className="tiny muted">Acima de {formatBp(maxBp)} será pedida autorização de um administrador.</p>
-      </div>
-    </Modal>
   );
 }

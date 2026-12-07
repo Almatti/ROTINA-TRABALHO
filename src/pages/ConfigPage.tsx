@@ -1,7 +1,7 @@
 // Configurações: loja, operadores, formas de pagamento, maquininhas/taxas, atalhos, fiscal, backup e integrações.
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CloudOff, Database, Download, FileCheck2, HardDrive, Keyboard, Plus, ShieldCheck, Store, Trash2, Upload, Users, Wallet } from 'lucide-react';
+import { CloudOff, Database, Download, FileCheck2, HardDrive, KeyRound, Keyboard, Plus, ShieldCheck, Store, Trash2, Upload, Users, Wallet } from 'lucide-react';
 import { db, uid } from '../data/db';
 import type { Acquirer, FeeSchedule, Operator, PaymentMethod, ShortcutMap, StoreSettings } from '../domain/types';
 import { formatBp, parsePercentToBp } from '../domain/money';
@@ -14,6 +14,7 @@ import { saveOperator } from '../services/operators';
 import { addFeeSchedule, saveAcquirer, savePaymentMethod } from '../services/payments';
 import { exportBackup, restoreBackup, storageInfo, validateBackup, requestPersistence, type BackupFile, type BackupValidation } from '../data/backup';
 import { fiscalProvider } from '../integrations/fiscal';
+import { changeOwnerPassword, ownerSecretStatus } from '../services/authz';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, Select, Switch, Tabs } from '../ui/kit';
 
 type Tab = 'loja' | 'operadores' | 'pagamentos' | 'taxas' | 'atalhos' | 'fiscal' | 'backup' | 'integracoes';
@@ -36,7 +37,7 @@ export function ConfigPage() {
         ]} />
       </div>
       {!isAdmin && tab !== 'backup' && <Alert tone="warn">Somente administradores podem alterar configurações. Você está vendo em modo leitura.</Alert>}
-      {tab === 'loja' && <Loja />}
+      {tab === 'loja' && <><Loja /><OwnerPassword /></>}
       {tab === 'operadores' && <Operadores />}
       {tab === 'pagamentos' && <Pagamentos />}
       {tab === 'taxas' && <Taxas />}
@@ -100,11 +101,48 @@ function Loja() {
             <Field label="Desconto máximo sem autorização (%)"><Input defaultValue={pct(f.maxDiscountBpWithoutAdmin)} key={'d' + f.maxDiscountBpWithoutAdmin} onBlur={(e) => { const v = parsePercentToBp(e.target.value); if (v != null) setF({ ...f, maxDiscountBpWithoutAdmin: v }); }} /></Field>
           </div>
           <Switch checked={f.allowNegativeStock} onChange={(v) => setF({ ...f, allowNegativeStock: v })} label="Permitir vender sem estoque (saldo negativo com aviso)" />
-          <Switch checked={f.fiadoRequiresAdmin} onChange={(v) => setF({ ...f, fiadoRequiresAdmin: v })} label="Fiado exige autorização de administrador" />
+          <Switch checked={f.fiadoRequiresAdmin} onChange={(v) => setF({ ...f, fiadoRequiresAdmin: v })} label="Fiado / lançamento em conta exige autorização de administrador" />
+          <Switch checked={f.allowPromoStacking} onChange={(v) => setF({ ...f, allowPromoStacking: v })} label="Permitir somar desconto manual a itens em promoção (padrão: não acumula)" />
           <Button variant="primary" onClick={() => save()} disabled={!isAdmin}>Salvar configurações</Button>
         </div>
       </Card>
     </div>
+  );
+}
+
+function OwnerPassword() {
+  const { operator, toast, fail, isAdmin } = useApp();
+  const st = useLiveQuery(() => ownerSecretStatus(), []);
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [next2, setNext2] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Card title={<span className="row nowrap"><KeyRound size={18} /> Senha de autorização da proprietária</span>} sub="Usada para alterar preço no PDV e liberar promoções abaixo da margem mínima">
+      <div className="stack">
+        {st?.isDefault ? <Alert tone="warn">A senha inicial ainda está em uso. Recomenda-se trocá-la.</Alert> : st?.updatedAt && <p className="small muted">Alterada em {fmtDateTime(st.updatedAt)}.</p>}
+        <Alert>A senha é guardada somente como hash protegido (PBKDF2), nunca em texto. Neste modo local, ela é um controle operacional: quem tiver acesso técnico ao aparelho poderia contorná-la. <b>Antes do uso online, ela será substituída por uma credencial segura no servidor.</b></Alert>
+        <div className="grid cols-3 keep-2">
+          <Field label="Senha atual"><Input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="off" /></Field>
+          <Field label="Nova senha" hint="4 a 32 caracteres"><Input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" /></Field>
+          <Field label="Repita a nova senha" error={next2 && next !== next2 ? 'Não confere' : null}><Input type="password" value={next2} onChange={(e) => setNext2(e.target.value)} autoComplete="new-password" /></Field>
+        </div>
+        <div>
+          <Button variant="primary" loading={busy} disabled={!isAdmin || !cur || !next || next !== next2} onClick={async () => {
+            setBusy(true);
+            try {
+              await changeOwnerPassword(operator!.id, cur, next);
+              setCur(''); setNext(''); setNext2('');
+              toast('success', 'Senha de autorização alterada.');
+            } catch (e) {
+              fail(e);
+            } finally {
+              setBusy(false);
+            }
+          }}>Alterar senha</Button>
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -158,7 +196,7 @@ function Operadores() {
   );
 }
 
-const KIND_LABEL: Record<PaymentMethod['kind'], string> = { dinheiro: 'Dinheiro (espécie)', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito', transferencia: 'Depósito/transferência', outro: 'Outro' };
+const KIND_LABEL: Record<PaymentMethod['kind'], string> = { dinheiro: 'Dinheiro (espécie)', pix: 'Pix', credito: 'Cartão de crédito', debito: 'Cartão de débito', transferencia: 'Depósito/transferência', outro: 'Outro', haver: 'Haver do cliente (interno)' };
 
 function Pagamentos() {
   const { methods } = useLookups();
@@ -189,7 +227,7 @@ function Pagamentos() {
         <Modal title="Forma de pagamento" onClose={() => setEdit(null)} footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button><Button variant="primary" onClick={async () => { try { await savePaymentMethod(operator!.id, edit); toast('success', 'Salvo.'); setEdit(null); } catch (e) { fail(e); } }}>Salvar</Button></>}>
           <div className="stack">
             <Field label="Nome"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus /></Field>
-            <Field label="Tipo"><Select value={edit.kind} onChange={(v) => setEdit({ ...edit, kind: v as PaymentMethod['kind'], usesAcquirer: v !== 'dinheiro' && edit.usesAcquirer, allowsInstallments: v === 'credito' })}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+            <Field label="Tipo"><Select value={edit.kind} onChange={(v) => setEdit({ ...edit, kind: v as PaymentMethod['kind'], usesAcquirer: v !== 'dinheiro' && edit.usesAcquirer, allowsInstallments: v === 'credito' })}>{Object.entries(KIND_LABEL).filter(([k]) => k !== 'haver').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             {edit.kind !== 'dinheiro' && <Switch checked={edit.usesAcquirer} onChange={(v) => setEdit({ ...edit, usesAcquirer: v })} label="Pedir maquininha/conta recebedora (calcula taxa)" />}
             {edit.kind === 'credito' && <Switch checked={edit.allowsInstallments} onChange={(v) => setEdit({ ...edit, allowsInstallments: v })} label="Permitir parcelamento" />}
             <Switch checked={edit.active} onChange={(v) => setEdit({ ...edit, active: v })} label="Ativa" />

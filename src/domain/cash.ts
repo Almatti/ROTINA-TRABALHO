@@ -1,5 +1,5 @@
 // Regras do caixa físico.
-// Dinheiro esperado = abertura + recebimentos em dinheiro + reforços − sangrias
+// Dinheiro esperado = abertura + recebimentos em dinheiro (vendas, contas, haver antecipado) + reforços − sangrias
 //                     − devoluções/estornos em espécie − outras saídas em espécie.
 // Pix, cartões e transferências NÃO entram no dinheiro da gaveta.
 import type { CashMovement, CashSession } from './types';
@@ -8,6 +8,7 @@ export interface CashSummary {
   openingCents: number;
   cashSalesCents: number;
   fiadoCashCents: number;
+  creditCashCents: number; // haver pago antecipadamente em dinheiro
   reinforcementsCents: number;
   withdrawalsCents: number;
   refundsCashCents: number;
@@ -22,6 +23,7 @@ export function summarizeCash(session: Pick<CashSession, 'openingCents'>, moveme
     openingCents: session.openingCents,
     cashSalesCents: 0,
     fiadoCashCents: 0,
+    creditCashCents: 0,
     reinforcementsCents: 0,
     withdrawalsCents: 0,
     refundsCashCents: 0,
@@ -31,7 +33,7 @@ export function summarizeCash(session: Pick<CashSession, 'openingCents'>, moveme
     byMethodKind: {},
   };
   for (const m of movements) {
-    if (m.kind === 'venda' || m.kind === 'recebimento_fiado' || m.kind === 'estorno') {
+    if (m.kind === 'venda' || m.kind === 'recebimento_fiado' || m.kind === 'estorno' || m.kind === 'credito_cliente') {
       s.byMethodKind[m.methodKind] = (s.byMethodKind[m.methodKind] ?? 0) + m.amountCents;
     }
     if (!m.physicalCash) continue;
@@ -41,6 +43,9 @@ export function summarizeCash(session: Pick<CashSession, 'openingCents'>, moveme
         break;
       case 'recebimento_fiado':
         s.fiadoCashCents += m.amountCents;
+        break;
+      case 'credito_cliente':
+        s.creditCashCents += m.amountCents;
         break;
       case 'reforco':
         s.reinforcementsCents += m.amountCents;
@@ -65,6 +70,7 @@ export function summarizeCash(session: Pick<CashSession, 'openingCents'>, moveme
     s.openingCents +
     s.cashSalesCents +
     s.fiadoCashCents +
+    s.creditCashCents +
     s.reinforcementsCents +
     s.otherInCents -
     s.withdrawalsCents -

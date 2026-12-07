@@ -15,6 +15,7 @@ export const STOCK_TYPE_LABEL: Record<StockMovementType, string> = {
   consumo: 'Consumo interno',
   correcao: 'Correção',
   inventario: 'Inventário',
+  conta: 'Lançamento em conta de cliente',
 };
 
 /** Aplica uma movimentação. Deve ser chamada DENTRO de uma transação que inclua skus e stockMovements. */

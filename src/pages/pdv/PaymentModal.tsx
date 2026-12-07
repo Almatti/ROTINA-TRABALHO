@@ -1,17 +1,18 @@
 // Tela de pagamento: formas múltiplas, divisão por valor, por pessoa e por itens, e fiado excepcional.
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Banknote, CheckCircle2, CreditCard, HandCoins, Landmark, Plus, Printer, QrCode, Trash2, UserPlus, Users, Wallet } from 'lucide-react';
+import { Banknote, CheckCircle2, CreditCard, FileWarning, HandCoins, Landmark, PiggyBank, Plus, Printer, QrCode, Trash2, UserPlus, Users, Wallet } from 'lucide-react';
 import { db, uid } from '../../data/db';
-import type { DraftPayment, PaymentKind, PaymentMethod, PaymentShare, Sale, SaleDraft } from '../../domain/types';
+import { HAVER_METHOD_ID, type DraftPayment, type PaymentKind, type PaymentMethod, type PaymentShare, type Sale, type SaleDraft } from '../../domain/types';
 import { allocationState, buildAllocations, settlement, sharePaid, type CartLine } from '../../domain/cart';
 import { calcFee } from '../../domain/fees';
 import { formatBRL, formatBp, formatQty, sum } from '../../domain/money';
 import { fmtDate, fmtDateTime, localDay } from '../../domain/dates';
 import { useApp } from '../../app/context';
-import { useLookups, type CatalogEntry } from '../../app/hooks';
+import { useCustomerBalances, useLookups } from '../../app/hooks';
 import { audit } from '../../services/core';
 import { completeSale } from '../../services/sales';
+import { settleAccountInPdv } from '../../services/accounts';
 import { saveCustomer } from '../../services/fiado';
 import { Alert, Badge, Button, Field, Input, Modal, MoneyInput, NumberInput, Select, Tabs, cx } from '../../ui/kit';
 
@@ -22,23 +23,32 @@ const KIND_ICON: Record<PaymentKind, JSX.Element> = {
   debito: <CreditCard size={20} />,
   transferencia: <Landmark size={20} />,
   outro: <Wallet size={20} />,
+  haver: <PiggyBank size={20} />,
 };
 
 interface Props {
   draft: SaleDraft;
   lines: CartLine[];
-  catalog: Map<string, CatalogEntry>;
+  labelOf: (lineId: string) => string;
   totalCents: number;
+  priorPaidCents: number;
+  fiscalIssues: string[];
   onChange: (d: SaleDraft) => void;
   onClose: () => void;
   onDone: () => void;
 }
 
-export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onClose, onDone }: Props) {
+export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents, fiscalIssues, onChange, onClose, onDone }: Props) {
   const { operator, settings, toast, fail, confirm, requestAdmin, session } = useApp();
-  const { methods, acquirers, customers } = useLookups();
+  const { methods, allMethods, acquirers, customers } = useLookups();
+  const isRec = draft.mode === 'recebimento';
+  const haverMethod = allMethods.find((m) => m.id === HAVER_METHOD_ID);
+  const balances = useCustomerBalances(draft.customerId);
+  const haverUsed = sum(draft.payments.filter((p) => p.methodId === HAVER_METHOD_ID).map((p) => p.amountCents));
+  const haverAvail = Math.max(0, balances.haverCents - haverUsed);
+  const [recDone, setRecDone] = useState<{ totalCents: number; changeCents: number } | null>(null);
   const schedules = useLiveQuery(() => db.feeSchedules.toArray(), []) ?? [];
-  const activeMethods = methods.filter((m) => m.active);
+  const activeMethods: PaymentMethod[] = [...methods.filter((m) => m.active), ...(haverMethod && draft.customerId && (haverAvail > 0 || haverUsed > 0) ? [haverMethod] : [])];
   const activeAcq = acquirers.filter((a) => a.active);
   const [mode, setMode] = useState<'valor' | 'itens'>(draft.shares.length ? 'itens' : 'valor');
   const [methodId, setMethodId] = useState('');
@@ -53,12 +63,14 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
   const [showFiado, setShowFiado] = useState(false);
   const [newShare, setNewShare] = useState<{ label: string; sel: Record<string, number> } | null>(null);
 
-  const st = settlement(totalCents, draft.payments, draft.fiado?.amountCents ?? 0);
+  const st = settlement(totalCents, draft.payments, draft.fiado?.amountCents ?? 0, priorPaidCents);
   const allocState = useMemo(() => allocationState(lines, draft.shares), [lines, draft.shares]);
   const method = activeMethods.find((m) => m.id === methodId);
   const share = draft.shares.find((s) => s.id === activeShare);
   const shareRemaining = share ? share.amountCents - sharePaid(share.id, draft.payments, draft.fiado) : 0;
-  const target = share ? Math.min(shareRemaining, st.remainingCents) : st.remainingCents;
+  const rawTarget = share ? Math.min(shareRemaining, st.remainingCents) : st.remainingCents;
+  const isHaver = methodId === HAVER_METHOD_ID;
+  const target = isHaver ? Math.min(rawTarget, haverAvail) : rawTarget;
   const unallocatedCents = totalCents - sum(draft.shares.map((s) => s.amountCents));
 
   useEffect(() => {
@@ -79,8 +91,25 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
 
   const persist = (d: SaleDraft) => onChange(d);
 
-  const addPayment = () => {
+  const addPayment = async () => {
     if (!method) return toast('warn', 'Selecione a forma de pagamento.');
+    if (isHaver) {
+      if (amount > haverAvail) return toast('warn', `Haver disponível: ${formatBRL(haverAvail)}.`);
+      const r = await confirm({
+        title: 'Usar haver do cliente',
+        message: (
+          <dl className="kv">
+            <dt>Saldo em haver anterior</dt><dd className="num">{formatBRL(balances.haverCents - haverUsed)}</dd>
+            <dt>Valor da compra (a pagar)</dt><dd className="num">{formatBRL(rawTarget)}</dd>
+            <dt>Valor usado do haver</dt><dd className="num strong">−{formatBRL(amount)}</dd>
+            <dt>Haver restante</dt><dd className="num">{formatBRL(balances.haverCents - haverUsed - amount)}</dd>
+            <dt>Ainda a pagar</dt><dd className="num">{formatBRL(rawTarget - amount)}</dd>
+          </dl>
+        ),
+        confirmLabel: 'Confirmar uso do haver',
+      });
+      if (!r) return;
+    }
     if (applied <= 0) return toast('warn', 'Informe um valor maior que zero.');
     if (!method.physicalCash && amount > target) return toast('warn', `O valor excede o saldo ${share ? 'desta parcela' : 'da venda'} (${formatBRL(target)}). Troco só em dinheiro.`);
     if (method.physicalCash && (tendered || amount) < applied) return toast('warn', 'Valor recebido menor que o aplicado.');
@@ -132,6 +161,12 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
     if (!session) return toast('error', 'Abra o caixa antes de concluir a venda.');
     setBusy(true);
     try {
+      if (isRec) {
+        const res = await settleAccountInPdv(operator!.id, draft);
+        setRecDone(res);
+        toast('success', `Recebimento de ${formatBRL(res.totalCents)} registrado.`);
+        return;
+      }
       const sale = await completeSale(operator!.id, draft);
       setDone(sale);
       toast('success', `Venda nº ${sale.number} concluída.`);
@@ -143,14 +178,25 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
   };
 
   if (done) return <SaleDone sale={done} onNew={onDone} />;
+  if (recDone)
+    return (
+      <Modal title="Recebimento concluído" onClose={onDone} footer={<Button variant="primary" size="lg" onClick={onDone} autoFocus>Nova venda</Button>}>
+        <div className="success-burst">
+          <div className="ring"><CheckCircle2 size={44} /></div>
+          <h2>Conta recebida!</h2>
+          <p className="muted">{formatBRL(recDone.totalCents)} liquidados nas vendas originais. Nenhuma venda nova foi criada.</p>
+          {recDone.changeCents > 0 && <div className="card hero" style={{ padding: '14px 26px' }}><div className="muted small">Troco</div><div className="num" style={{ fontSize: 34, fontWeight: 800 }}>{formatBRL(recDone.changeCents)}</div></div>}
+        </div>
+      </Modal>
+    );
 
   const sharesReady = mode === 'itens';
 
   return (
-    <Modal title="Pagamento" size="xwide" onClose={onClose} icon={<Wallet size={18} />}>
+    <Modal title={isRec ? 'Recebimento de conta' : 'Pagamento'} size="xwide" onClose={onClose} icon={<Wallet size={18} />}>
       <div className="pay-grid">
         <div className="stack lg">
-          <Tabs
+          {!isRec && <Tabs
             value={mode}
             onChange={(v) => {
               setMode(v);
@@ -160,7 +206,7 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
               { value: 'valor', label: 'Por valor' },
               { value: 'itens', label: <span className="row nowrap" style={{ gap: 6 }}><Users size={15} /> Por pessoa / itens</span> },
             ]}
-          />
+          />}
 
           {sharesReady && (
             <div className="card flat tight stack">
@@ -184,7 +230,7 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
                       <div className="tiny muted ellipsis">
                         {s.allocations.map((a) => {
                           const l = lines.find((x) => x.id === a.itemId);
-                          return `${formatQty(a.qty)}× ${l ? catalog.get(l.skuId)?.label : ''}`;
+                          return `${formatQty(a.qty)}× ${l ? labelOf(l.id) : ''}`;
                         }).join(' · ') || 'Divisão por valor'}
                       </div>
                       <div className="progress mt" style={{ marginTop: 6 }}>
@@ -214,6 +260,7 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
                 <button key={m.id} className={cx('method', methodId === m.id && 'active')} onClick={() => setMethodId(m.id)}>
                   {KIND_ICON[m.kind]}
                   {m.name}
+                  {m.id === HAVER_METHOD_ID && <span className="tiny" style={{ opacity: 0.8 }}>{formatBRL(haverAvail)}</span>}
                 </button>
               ))}
             </div>
@@ -232,7 +279,7 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
                   </div>
                 </>
               ) : (
-                <Field label="Valor" hint={`Saldo ${share ? 'da parcela' : 'restante'}: ${formatBRL(target)}`}>
+                <Field label={isHaver ? 'Valor a usar do haver' : 'Valor'} hint={isHaver ? `Haver disponível ${formatBRL(haverAvail)} · saldo ${formatBRL(rawTarget)}` : `Saldo ${share ? 'da parcela' : 'restante'}: ${formatBRL(target)}`}>
                   <MoneyInput lg value={amount} onChange={setAmount} autoFocus onEnter={addPayment} />
                 </Field>
               )}
@@ -284,9 +331,11 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
             <Button variant="primary" size="lg" onClick={addPayment} disabled={target <= 0 || (sharesReady && !share && draft.shares.length > 0)}>
               <Plus size={18} /> Adicionar pagamento
             </Button>
-            <Button variant="soft" size="lg" onClick={() => setShowFiado(true)} disabled={target <= 0 || !!draft.fiado}>
-              <HandCoins size={18} /> Pendurar conta / Fiado
-            </Button>
+            {!isRec && (
+              <Button variant="soft" size="lg" onClick={() => setShowFiado(true)} disabled={rawTarget <= 0 || !!draft.fiado}>
+                <HandCoins size={18} /> Lançar na conta / Fiado
+              </Button>
+            )}
           </div>
           {sharesReady && draft.shares.length > 0 && !share && <p className="tiny muted">Selecione “Pagar” em uma parcela para registrar o pagamento dela.</p>}
         </div>
@@ -294,9 +343,15 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
         <div className="stack lg">
           <div className="card hero balance">
             <div className="row between">
-              <span className="muted">Total da venda</span>
+              <span className="muted">{isRec ? 'Total a receber' : 'Total da venda'}</span>
               <span className="num strong">{formatBRL(totalCents)}</span>
             </div>
+            {priorPaidCents > 0 && (
+              <div className="row between small">
+                <span className="muted">Já pago na conta</span>
+                <span className="num">{formatBRL(priorPaidCents)}</span>
+              </div>
+            )}
             <div className="row between small">
               <span className="muted">Pago</span>
               <span className="num">{formatBRL(st.paidCents)}</span>
@@ -374,6 +429,15 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
             )}
           </div>
 
+          {fiscalIssues.length > 0 && (
+            <details className="alert warn small">
+              <summary className="row nowrap" style={{ cursor: 'pointer', gap: 6 }}><FileWarning size={16} /> {fiscalIssues.length} pendência(s) fiscal(is)</summary>
+              <p className="tiny" style={{ margin: '6px 0' }}>A NFC-e não está habilitada nesta versão e a venda será registrada sem documento fiscal. Quando a emissão for habilitada, vendas com estas pendências não poderão ser emitidas até os dados serem corrigidos.</p>
+              <ul className="tiny" style={{ margin: 0, paddingLeft: 16 }}>{fiscalIssues.slice(0, 8).map((f) => <li key={f}>{f}</li>)}</ul>
+              {fiscalIssues.length > 8 && <div className="tiny">… e mais {fiscalIssues.length - 8}.</div>}
+            </details>
+          )}
+
           {draft.shares.length > 0 && (
             <div className="stack">
               <strong>Itens</strong>
@@ -381,7 +445,7 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
                 const s = allocState.find((x) => x.itemId === l.id)!;
                 return (
                   <div key={l.id} className={cx('alloc-item', s.status === 'pago' && 'paid')}>
-                    <span className="small ellipsis">{formatQty(l.qty)}× {catalog.get(l.skuId)?.label}</span>
+                    <span className="small ellipsis">{formatQty(l.qty)}× {labelOf(l.id)}</span>
                     <Badge tone={s.status === 'pago' ? 'ok' : s.status === 'parcial' ? 'warn' : 'neutral'}>{s.status === 'pago' ? 'Atribuído' : s.status === 'parcial' ? `${formatQty(s.remainingQty)} pendente` : 'Pendente'}</Badge>
                     <span className="num small">{formatBRL(l.totalCents)}</span>
                   </div>
@@ -392,7 +456,7 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
 
           {!session && <Alert tone="danger">O caixa está fechado. Abra o caixa para concluir a venda.</Alert>}
           <Button variant="primary" size="xl" block onClick={finish} loading={busy} disabled={st.remainingCents !== 0 || !session}>
-            <CheckCircle2 size={22} /> Concluir venda
+            <CheckCircle2 size={22} /> {isRec ? 'Concluir recebimento' : 'Concluir venda'}
           </Button>
           {st.remainingCents > 0 && <p className="tiny muted center">Para concluir, registre pagamentos até zerar o saldo ou pendure o restante como fiado.</p>}
         </div>
@@ -422,7 +486,7 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
               return (
                 <div key={l.id} className={cx('alloc-item', disabled && 'paid')}>
                   <div style={{ minWidth: 0 }}>
-                    <div className="strong small ellipsis">{catalog.get(l.skuId)?.label}</div>
+                    <div className="strong small ellipsis">{labelOf(l.id)}</div>
                     <div className="tiny muted">
                       {formatQty(l.qty)} × {formatBRL(l.unitPriceCents)} · pendente {formatQty(s.remainingQty)}
                     </div>
@@ -443,18 +507,23 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
 
       {showFiado && (
         <FiadoForm
-          maxCents={target}
+          maxCents={rawTarget}
+          initialCustomerId={draft.customerId}
+          lockCustomer={draft.items.some((i) => i.fromReceivableId) || haverUsed > 0}
           onClose={() => setShowFiado(false)}
           onConfirm={async (f) => {
             let authorizedBy = '';
-            if (settings.fiadoRequiresAdmin) {
-              const a = await requestAdmin(`Liberar fiado de ${formatBRL(f.amountCents)} para ${customers.find((c) => c.id === f.customerId)?.name ?? 'cliente'}.`);
+            const name = customers.find((c) => c.id === f.customerId)?.name ?? 'cliente';
+            if (settings.fiadoRequiresAdmin && f.amountCents > 0) {
+              const a = await requestAdmin(`Lançar ${formatBRL(f.amountCents)} na conta de ${name}.`);
               if (!a) return;
               authorizedBy = a;
             }
-            persist({ ...draft, fiado: { ...f, shareId: share?.id ?? '', authorizedBy } });
+            const payments = f.haverUseCents > 0 ? [...draft.payments, { id: uid(), shareId: share?.id ?? '', payerLabel: share?.payerLabel ?? '', methodId: HAVER_METHOD_ID, amountCents: f.haverUseCents, tenderedCents: f.haverUseCents, acquirerId: '', installments: 1 }] : draft.payments;
+            persist({ ...draft, customerId: f.customerId, payments, fiado: f.amountCents > 0 ? { customerId: f.customerId, amountCents: f.amountCents, dueDate: f.dueDate, notes: f.notes, shareId: share?.id ?? '', authorizedBy } : draft.fiado });
+            if (f.haverUseCents > 0) await audit(operator!.id, 'venda.haver_compensado', 'draft', draft.id, `Haver de ${name}: ${formatBRL(f.haverUseCents)} usado na compra (confirmado)`, f);
             setShowFiado(false);
-            toast('warn', `Fiado de ${formatBRL(f.amountCents)} adicionado. Não entra como dinheiro no caixa.`);
+            toast('warn', `${f.haverUseCents ? `Haver usado: ${formatBRL(f.haverUseCents)}. ` : ''}${f.amountCents ? `Lançado na conta: ${formatBRL(f.amountCents)} (não entra como dinheiro no caixa).` : ''}`);
           }}
         />
       )}
@@ -462,11 +531,17 @@ export function PaymentModal({ draft, lines, catalog, totalCents, onChange, onCl
   );
 }
 
-function FiadoForm({ maxCents, onClose, onConfirm }: { maxCents: number; onClose: () => void; onConfirm: (f: { customerId: string; amountCents: number; dueDate: string; notes: string }) => void }) {
+function FiadoForm({ maxCents, initialCustomerId, lockCustomer, onClose, onConfirm }: { maxCents: number; initialCustomerId: string; lockCustomer: boolean; onClose: () => void; onConfirm: (f: { customerId: string; amountCents: number; haverUseCents: number; dueDate: string; notes: string }) => void }) {
   const { operator, fail } = useApp();
   const { customers } = useLookups();
-  const [customerId, setCustomerId] = useState('');
+  const [customerId, setCustomerId] = useState(initialCustomerId);
   const [amount, setAmount] = useState(maxCents);
+  const [haverUse, setHaverUse] = useState(0);
+  const [confirmComp, setConfirmComp] = useState(false);
+  const bal = useCustomerBalances(customerId);
+  const haverMax = Math.max(0, Math.min(bal.haverCents, amount));
+  const useH = Math.min(haverUse, haverMax);
+  const pendurar = amount - useH;
   const [due, setDue] = useState('');
   const [notes, setNotes] = useState('');
   const [newC, setNewC] = useState<{ name: string; phone: string } | null>(null);
@@ -476,14 +551,14 @@ function FiadoForm({ maxCents, onClose, onConfirm }: { maxCents: number; onClose
     <Modal title="Pendurar conta / Fiado" icon={<HandCoins size={18} />} onClose={onClose} footer={
       <>
         <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-        <Button variant="primary" disabled={!customerId || amount <= 0 || amount > maxCents} onClick={() => onConfirm({ customerId, amountCents: amount, dueDate: due, notes })}>
-          Confirmar fiado
+        <Button variant="primary" disabled={!customerId || amount <= 0 || amount > maxCents || (useH > 0 && !confirmComp)} onClick={() => onConfirm({ customerId, amountCents: pendurar, haverUseCents: useH, dueDate: due, notes })}>
+          Confirmar
         </Button>
       </>
     }>
       <div className="stack">
-        <Alert tone="warn">Venda a prazo é exceção. O valor fica como pendência do cliente e não entra como dinheiro recebido.</Alert>
-        {newC ? (
+        <Alert tone="warn">Venda a prazo é exceção. O valor fica como pendência do cliente (“Cliente deve”) e não entra como dinheiro recebido.</Alert>
+        {lockCustomer ? <div className="card flat tight strong">{customers.find((c) => c.id === customerId)?.name}</div> : newC ? (
           <div className="card flat tight stack">
             <strong>Novo cliente (dados mínimos)</strong>
             <div className="grid cols-2">
@@ -532,7 +607,7 @@ function FiadoForm({ maxCents, onClose, onConfirm }: { maxCents: number; onClose
           </>
         )}
         <div className="grid cols-2">
-          <Field label="Valor a pendurar" hint={`Máximo ${formatBRL(maxCents)}`} error={amount > maxCents ? 'Valor maior que o saldo.' : null}>
+          <Field label="Valor da compra a lançar" hint={`Máximo ${formatBRL(maxCents)}`} error={amount > maxCents ? 'Valor maior que o saldo.' : null}>
             <MoneyInput value={amount} onChange={setAmount} />
           </Field>
           <Field label="Previsão de pagamento (opcional)">
@@ -542,6 +617,31 @@ function FiadoForm({ maxCents, onClose, onConfirm }: { maxCents: number; onClose
         <Field label="Observação">
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: paga no dia 10" />
         </Field>
+        {customerId && (bal.haverCents > 0 || bal.deveCents > 0) && (
+          <div className="card flat tight stack">
+            <div className="row between small"><span>Cliente já deve</span><b className="num">{formatBRL(bal.deveCents)}</b></div>
+            <div className="row between small"><span>Cliente tem em haver</span><b className="num">{formatBRL(bal.haverCents)}</b></div>
+            {bal.haverCents > 0 && (
+              <>
+                <Field label="Abater do haver nesta compra (opcional)" hint={`Até ${formatBRL(haverMax)}. Os saldos nunca se compensam automaticamente.`}>
+                  <MoneyInput value={haverUse} onChange={(c) => { setHaverUse(Math.min(c, haverMax)); setConfirmComp(false); }} />
+                </Field>
+                {useH > 0 && (
+                  <>
+                    <dl className="kv">
+                      <dt>Haver anterior</dt><dd className="num">{formatBRL(bal.haverCents)}</dd>
+                      <dt>Valor da compra</dt><dd className="num">{formatBRL(amount)}</dd>
+                      <dt>Usado do haver</dt><dd className="num">−{formatBRL(useH)}</dd>
+                      <dt>Haver restante</dt><dd className="num">{formatBRL(bal.haverCents - useH)}</dd>
+                      <dt>Lançado como devido</dt><dd className="num strong">{formatBRL(pendurar)}</dd>
+                    </dl>
+                    <label className="row nowrap small"><input type="checkbox" checked={confirmComp} onChange={(e) => setConfirmComp(e.target.checked)} /> Confirmo o uso de {formatBRL(useH)} do haver do cliente nesta compra.</label>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -591,12 +691,19 @@ export function SaleDone({ sale, onNew }: { sale: Sale; onNew: () => void }) {
         <div className="center tiny">DOCUMENTO SEM VALOR FISCAL</div>
         <div className="divider" />
         {sale.items.map((i) => (
-          <div key={i.id} className="row between nowrap">
-            <span className="ellipsis">{formatQty(i.qty)}× {i.name}{i.variantName ? ` ${i.variantName}` : ''}</span>
-            <span>{formatBRL(i.totalCents)}</span>
+          <div key={i.id}>
+            <div className="row between nowrap">
+              <span className="ellipsis">{formatQty(i.qty)}× {i.name}{i.variantName ? ` ${i.variantName}` : ''}{i.kind === 'avulso' ? ' (avulso)' : ''}</span>
+              <span>{formatBRL(i.totalCents)}</span>
+            </div>
+            {!!i.promoName && <div className="tiny">  promoção {i.promoName}: −{formatBRL(i.promoDiscountCents ?? 0)}</div>}
+            {i.discountCents > 0 && <div className="tiny">  desconto: −{formatBRL(i.discountCents)}</div>}
           </div>
         ))}
         <div className="divider" />
+        {(sale.originalCents ?? sale.subtotalCents) !== sale.totalCents && <div className="row between"><span>Valor original</span><span>{formatBRL(sale.originalCents ?? sale.subtotalCents)}</span></div>}
+        {!!sale.promoDiscountCents && <div className="row between"><span>Promoções</span><span>−{formatBRL(sale.promoDiscountCents)}</span></div>}
+        {sale.discountCents > 0 && <div className="row between"><span>Descontos</span><span>−{formatBRL(sale.discountCents)}</span></div>}
         <div className="row between strong"><span>Total</span><span>{formatBRL(sale.totalCents)}</span></div>
         {payments.map((p) => (
           <div key={p.id} className="row between"><span>{p.methodName}{p.payerLabel ? ` (${p.payerLabel})` : ''}</span><span>{formatBRL(p.amountCents)}</span></div>

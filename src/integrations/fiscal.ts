@@ -4,7 +4,23 @@
 // CSC (Código de Segurança do Contribuinte), dados fiscais revisados por produto,
 // configuração do emitente, regras de contingência e testes em HOMOLOGAÇÃO antes da PRODUÇÃO.
 // Certificado e CSC devem ficar em um backend seguro (ex.: Edge Function), nunca no navegador.
-import type { Sale, StoreSettings } from '../domain/types';
+import type { ItemKind, Sale, Sku, StoreSettings } from '../domain/types';
+
+/**
+ * Pendências fiscais de um item para uma futura NFC-e. Não inventa dados: só aponta o que falta.
+ * Venda avulsa não tem NCM/CFOP/CST — por isso não pode ser emitida enquanto não for vinculada
+ * a um produto com dados fiscais revisados. A venda avulsa não contorna exigências fiscais.
+ */
+export function fiscalIssuesForItem(kind: ItemKind, sku: Sku | undefined, label: string): string[] {
+  if (kind === 'avulso') return [`"${label}": item avulso sem dados fiscais (NCM, CFOP, CST/CSOSN, origem). Cadastre o produto para emitir.`];
+  if (!sku) return [`"${label}": produto não encontrado.`];
+  const f = sku.fiscal;
+  const out: string[] = [];
+  const miss = [!f.ncm && 'NCM', !f.cfopVenda && 'CFOP de venda', !f.cstCsosn && 'CST/CSOSN', f.origem === '' && 'origem'].filter(Boolean);
+  if (miss.length) out.push(`"${label}": falta ${miss.join(', ')}.`);
+  if (f.review !== 'revisado') out.push(`"${label}": dados fiscais ${f.review === 'conflito' ? 'em conflito' : 'pendentes de revisão'}.`);
+  return out;
+}
 
 export interface FiscalEmissionResult {
   status: 'autorizada' | 'rejeitada' | 'contingencia' | 'nao_configurado';

@@ -14,6 +14,7 @@ import {
   ShoppingCart,
   Sun,
   Wallet,
+  BadgePercent,
 } from 'lucide-react';
 import { useApp, type Route } from './context';
 import { fmtLongDate } from '../domain/dates';
@@ -23,10 +24,11 @@ import { setSessionOperator } from '../services/operators';
 export const NAV: { route: Route; label: string; short: string; icon: ReactNode; group: string; key?: keyof ReturnType<typeof useApp>['settings']['shortcuts'] }[] = [
   { route: 'pdv', label: 'Vender', short: 'Vender', icon: <ShoppingCart size={19} />, group: 'Operação' },
   { route: 'caixa', label: 'Caixa', short: 'Caixa', icon: <Wallet size={19} />, group: 'Operação', key: 'cash' },
-  { route: 'fiado', label: 'Fiado e clientes', short: 'Fiado', icon: <HandCoins size={19} />, group: 'Operação', key: 'customer' },
+  { route: 'fiado', label: 'Contas de clientes', short: 'Contas', icon: <HandCoins size={19} />, group: 'Operação', key: 'customer' },
   { route: 'historico', label: 'Histórico', short: 'Histórico', icon: <History size={19} />, group: 'Operação', key: 'history' },
   { route: 'produtos', label: 'Produtos', short: 'Produtos', icon: <Package size={19} />, group: 'Catálogo' },
   { route: 'estoque', label: 'Estoque', short: 'Estoque', icon: <Boxes size={19} />, group: 'Catálogo' },
+  { route: 'promocoes', label: 'Promoções', short: 'Promo', icon: <BadgePercent size={19} />, group: 'Catálogo' },
   { route: 'precificacao', label: 'Precificação', short: 'Preços', icon: <Calculator size={19} />, group: 'Catálogo' },
   { route: 'importar', label: 'Importar notas', short: 'Notas', icon: <FileInput size={19} />, group: 'Catálogo' },
   { route: 'relatorios', label: 'Relatórios', short: 'Relatórios', icon: <BarChart3 size={19} />, group: 'Gestão' },

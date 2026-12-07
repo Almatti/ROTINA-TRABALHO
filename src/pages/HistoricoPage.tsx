@@ -26,7 +26,7 @@ export function HistoricoPage() {
 
 function Vendas() {
   const { operators } = useApp();
-  const { methods, customers, categories } = useLookups();
+  const { allMethods, customers, categories } = useLookups();
   const { list } = useCatalog();
   const [from, setFrom] = useState(addDays(localDay(), -6));
   const [to, setTo] = useState(localDay());
@@ -103,7 +103,7 @@ function Vendas() {
         {showFilters && (
           <div className="grid cols-4 mt">
             <Field label="Operador"><Select value={op} onChange={setOp}><option value="">Todos</option>{operators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>
-            <Field label="Forma de pagamento"><Select value={method} onChange={setMethod}><option value="">Todas</option>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
+            <Field label="Forma de pagamento"><Select value={method} onChange={setMethod}><option value="">Todas</option>{allMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
             <Field label="Situação"><Select value={status} onChange={setStatus}><option value="">Todas</option><option value="concluida">Concluída</option><option value="cancelada">Cancelada</option><option value="fiado">Com fiado</option><option value="negativo">Com estoque negativo</option></Select></Field>
             <Field label="Cliente"><Select value={customer} onChange={setCustomer}><option value="">Todos</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
             <Field label="Produto / variação"><Select value={sku} onChange={setSku}><option value="">Todos</option>{list.map((e) => <option key={e.sku.id} value={e.sku.id}>{e.label}</option>)}</Select></Field>
@@ -187,12 +187,16 @@ function SaleDetail({ saleId, onClose }: { saleId: string; onClose: () => void }
           <dt>Data</dt><dd>{fmtDateTime(sale.completedAt)}</dd>
           <dt>Operador</dt><dd>{name(sale.operatorId)} · {sale.terminal}</dd>
           {sale.customerId && <><dt>Cliente</dt><dd>{customers.find((c) => c.id === sale.customerId)?.name}</dd></>}
+          {(sale.promoDiscountCents ?? 0) > 0 && <><dt>Valor original</dt><dd>{formatBRL(sale.originalCents ?? sale.subtotalCents)}</dd><dt>Promoções</dt><dd>− {formatBRL(sale.promoDiscountCents ?? 0)}</dd></>}
           <dt>Subtotal</dt><dd>{formatBRL(sale.subtotalCents)}</dd>
-          <dt>Descontos</dt><dd>{formatBRL(sale.discountCents)}</dd>
+          <dt>Descontos</dt><dd>{formatBRL(sale.discountCents)}{(sale.saleDiscountCents ?? 0) > 0 && <span className="muted"> (no total: {formatBRL(sale.saleDiscountCents ?? 0)})</span>}</dd>
           <dt>Total</dt><dd>{formatBRL(sale.totalCents)}</dd>
           {sale.fiadoCents > 0 && <><dt>Fiado</dt><dd>{formatBRL(sale.fiadoCents)}</dd></>}
           {sale.changeCents > 0 && <><dt>Troco</dt><dd>{formatBRL(sale.changeCents)}</dd></>}
         </dl>
+        {sale.fiscalIssues && sale.fiscalIssues.length > 0 && (
+          <Alert tone="warn">Documento fiscal não emitido. Pendências: {sale.fiscalIssues.join(' · ')}</Alert>
+        )}
         <strong>Itens</strong>
         <div className="table-wrap">
           <table className="table">
@@ -200,7 +204,14 @@ function SaleDetail({ saleId, onClose }: { saleId: string; onClose: () => void }
             <tbody>
               {sale.items.map((i) => (
                 <tr key={i.id}>
-                  <td className="small">{i.name}{i.variantName ? ` – ${i.variantName}` : ''}{i.returnedQty > 0 && <div className="tiny" style={{ color: 'var(--warn)' }}>Devolvido: {formatQty(i.returnedQty)}</div>}</td>
+                  <td className="small">
+                    {i.name}{i.variantName ? ` – ${i.variantName}` : ''}
+                    {i.kind === 'avulso' && <> <Badge tone="neutral">avulso</Badge></>}
+                    {i.stockMovedAtLaunch && <> <Badge tone="neutral">da conta</Badge></>}
+                    {i.promoName && <div className="tiny" style={{ color: 'var(--ok)' }}>Promoção “{i.promoName}”: de {formatBRL(i.originalUnitPriceCents ?? i.unitPriceCents)} por {formatBRL(i.unitPriceCents)}</div>}
+                    {i.priceOverride && <div className="tiny" style={{ color: 'var(--warn)' }}>Preço alterado de {formatBRL(i.priceOverride.originalCents)} para {formatBRL(i.priceOverride.newCents)} · {name(i.priceOverride.operatorId)} · {fmtDateTime(i.priceOverride.authorizedAt)}{i.priceOverride.reason ? ` · ${i.priceOverride.reason}` : ''}</div>}
+                    {(i.saleDiscountShareCents ?? 0) > 0 && <div className="tiny muted">Inclui {formatBRL(i.saleDiscountShareCents ?? 0)} do desconto no total</div>}
+                    {i.returnedQty > 0 && <div className="tiny" style={{ color: 'var(--warn)' }}>Devolvido: {formatQty(i.returnedQty)}</div>}</td>
                   <td className="num">{formatQty(i.qty)}</td>
                   <td className="num">{formatBRL(i.unitPriceCents)}</td>
                   <td className="num">{i.discountCents ? formatBRL(i.discountCents) : '—'}</td>
