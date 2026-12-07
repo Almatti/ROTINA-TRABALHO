@@ -1,0 +1,204 @@
+// Importação de notas de compra (XML NF-e / CSV) com prévia, vínculo e confirmação.
+import { useEffect, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { CheckCircle2, FileCode2, FileSpreadsheet, FileText, Upload } from 'lucide-react';
+import { db } from '../data/db';
+import type { PurchaseDoc, PurchaseLine } from '../domain/types';
+import { parseNFeXml, parsePurchaseCsv, type ParsedPurchase } from '../domain/importers';
+import { formatBRL, formatQty, roundCents } from '../domain/money';
+import { fmtDateTime } from '../domain/dates';
+import { useApp } from '../app/context';
+import { useCatalog } from '../app/hooks';
+import { alreadyImported, confirmPurchase, suggestMatches, type DuplicateHint } from '../services/purchases';
+import { Alert, Badge, Button, Card, Empty, Modal, MoneyInput, NumberInput, Select } from '../ui/kit';
+
+export function ImportarPage() {
+  const { operator, settings, toast, fail, confirm } = useApp();
+  const { list } = useCatalog();
+  const docs = useLiveQuery(() => db.purchases.orderBy('importedAt').reverse().toArray(), []) ?? [];
+  const [parsed, setParsed] = useState<ParsedPurchase | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [lines, setLines] = useState<PurchaseLine[]>([]);
+  const [hints, setHints] = useState<Record<number, DuplicateHint[]>>({});
+  const [dup, setDup] = useState<PurchaseDoc | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<PurchaseDoc | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setFileName(f.name);
+    try {
+      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+        toast('warn', 'PDF não é lido automaticamente nesta etapa (leitura por OCR pode errar valores e códigos). Use o XML da NF-e, um CSV ou cadastre manualmente.');
+        return;
+      }
+      const text = await f.text();
+      const p = /\.xml$/i.test(f.name) || text.trimStart().startsWith('<') ? parseNFeXml(text) : parsePurchaseCsv(text);
+      setParsed(p);
+      setDup(await alreadyImported(p.accessKey));
+      const supplier = p.supplierCnpj ? await db.suppliers.where('cnpj').equals(p.supplierCnpj).first() : undefined;
+      const h: Record<number, DuplicateHint[]> = {};
+      const ls: PurchaseLine[] = [];
+      for (const l of p.lines) {
+        const m = await suggestMatches(l, supplier?.id ?? '');
+        h[l.lineNo] = m;
+        const strong = m.find((x) => x.reason === 'codigo_barras');
+        ls.push(strong ? { ...l, action: 'vincular', skuId: strong.skuId } : l);
+      }
+      setHints(h);
+      setLines(ls);
+    } catch (e) {
+      fail(e);
+      setParsed(null);
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const setLine = (i: number, patch: Partial<PurchaseLine>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+
+  return (
+    <>
+      <Card hero>
+        <div className="row between">
+          <div className="stack" style={{ maxWidth: 620 }}>
+            <h2>Importar nota de compra</h2>
+            <p className="muted small">Prioridade: <b>XML da NF-e</b> → CSV/planilha → digitação manual. Nada é gravado antes da sua confirmação; o estoque só entra após confirmar. A mesma NF-e não é importada duas vezes.</p>
+          </div>
+          <div className="row">
+            <input ref={fileRef} type="file" accept=".xml,.csv,.txt,.pdf,text/xml,application/xml,text/csv" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+            <Button variant="primary" size="lg" onClick={() => fileRef.current?.click()}>
+              <Upload size={18} /> Selecionar arquivo
+            </Button>
+          </div>
+        </div>
+      </Card>
+      <div className="grid cols-3">
+        <div className="list-item"><FileCode2 size={20} /><div className="small"><b>XML NF-e</b><br /><span className="muted tiny">Fornecedor, número, chave, itens, NCM, CEST, custos.</span></div></div>
+        <div className="list-item"><FileSpreadsheet size={20} /><div className="small"><b>CSV</b><br /><span className="muted tiny">Colunas: codigo; ean; descricao; unidade; quantidade; custo_unitario; ncm; cest</span></div></div>
+        <div className="list-item"><FileText size={20} /><div className="small"><b>PDF</b><br /><span className="muted tiny">Não lido automaticamente nesta etapa – exige revisão humana.</span></div></div>
+      </div>
+
+      {parsed && (
+        <Card title={`Prévia: ${fileName}`} sub={parsed.source === 'xml_nfe' ? `NF-e nº ${parsed.number} série ${parsed.series} · ${parsed.supplierName} (${parsed.supplierCnpj}) · emissão ${parsed.issueDate ? fmtDateTime(parsed.issueDate) : '—'}` : 'Arquivo CSV'} actions={<Badge>{formatBRL(parsed.totalCents)}</Badge>}>
+          <div className="stack">
+            {dup && <Alert tone="danger">Esta NF-e (chave {parsed.accessKey}) já foi importada em {fmtDateTime(dup.importedAt)}. A confirmação será bloqueada para não duplicar estoque.</Alert>}
+            {parsed.warnings.map((w) => <Alert key={w} tone="warn">{w}</Alert>)}
+            <Alert>Para cada linha escolha: <b>vincular</b> a um produto existente, <b>criar</b> novo produto ou <b>ignorar</b>. Use a conversão quando a nota vier em caixa e o estoque for por unidade (ex.: 1 CX = 12 UN). Dados fiscais da nota entram como “importado de NF-e – pendente de revisão”.</Alert>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>#</th><th>Item da nota</th><th>Ação</th><th>Produto do sistema</th><th className="num">Qtd. nota</th><th className="num">Conversão</th><th className="num">Entra no estoque</th><th className="num">Custo un. nota</th><th className="num">Custo un. estoque</th></tr></thead>
+                <tbody>
+                  {lines.map((l, i) => (
+                    <tr key={l.lineNo} style={{ opacity: l.action === 'ignorar' ? 0.5 : 1 }}>
+                      <td className="small">{l.lineNo}</td>
+                      <td className="small" style={{ minWidth: 220 }}>
+                        <div className="strong">{l.description}</div>
+                        <div className="tiny muted">{[l.supplierCode && `cód. ${l.supplierCode}`, l.barcode && `EAN ${l.barcode}`, l.ncm && `NCM ${l.ncm}`, l.cest && `CEST ${l.cest}`, l.unit].filter(Boolean).join(' · ')}</div>
+                        {(hints[l.lineNo] ?? []).length > 0 && <div className="tiny" style={{ color: 'var(--warn)' }}>Possível duplicidade: {hints[l.lineNo].map((h) => `${h.label} (${h.reason === 'codigo_barras' ? 'código de barras' : h.reason === 'codigo_fornecedor' ? 'código' : 'descrição'})`).join('; ')}</div>}
+                      </td>
+                      <td>
+                        <Select value={l.action} onChange={(v) => setLine(i, { action: v as PurchaseLine['action'], skuId: v === 'vincular' ? l.skuId || hints[l.lineNo]?.[0]?.skuId || '' : '' })} style={{ width: 120, height: 36 }}>
+                          <option value="vincular">Vincular</option>
+                          <option value="criar">Criar novo</option>
+                          <option value="ignorar">Ignorar</option>
+                        </Select>
+                      </td>
+                      <td style={{ minWidth: 200 }}>
+                        {l.action === 'vincular' ? (
+                          <Select value={l.skuId} onChange={(v) => setLine(i, { skuId: v })} style={{ height: 36 }}>
+                            <option value="">Selecione…</option>
+                            {(hints[l.lineNo] ?? []).map((h) => <option key={'h' + h.skuId} value={h.skuId}>★ {h.label}</option>)}
+                            {list.map((e) => <option key={e.sku.id} value={e.sku.id}>{e.label}</option>)}
+                          </Select>
+                        ) : l.action === 'criar' ? <span className="tiny muted">Novo produto com preço sugerido p/ margem desejada (revisar)</span> : '—'}
+                      </td>
+                      <td className="num" style={{ width: 100 }}><NumberInput value={l.qty} min={0} onChange={(n) => setLine(i, { qty: n })} style={{ height: 36 }} /></td>
+                      <td className="num" style={{ width: 90 }}><NumberInput value={l.conversion} min={0} onChange={(n) => setLine(i, { conversion: n || 1 })} style={{ height: 36 }} /></td>
+                      <td className="num">{formatQty(+(l.qty * l.conversion).toFixed(3))}</td>
+                      <td className="num" style={{ width: 130 }}><MoneyInput value={l.unitCostCents} onChange={(c) => setLine(i, { unitCostCents: c })} /></td>
+                      <td className="num">{formatBRL(roundCents(l.unitCostCents / (l.conversion || 1)))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="row between">
+              <Button variant="ghost" onClick={() => setParsed(null)}>Rejeitar / cancelar</Button>
+              <Button variant="primary" size="lg" loading={busy} disabled={!!dup} onClick={async () => {
+                const n = lines.filter((l) => l.action !== 'ignorar').length;
+                const r = await confirm({ title: 'Confirmar importação', message: `Gravar ${n} linha(s) e dar entrada no estoque? Esta ação gera movimentações rastreáveis.`, confirmLabel: 'Confirmar e dar entrada' });
+                if (!r) return;
+                setBusy(true);
+                try {
+                  await confirmPurchase(operator!.id, parsed, lines, fileName, settings.targetMarginBp);
+                  toast('success', 'Nota importada e estoque atualizado.');
+                  setParsed(null);
+                } catch (e) {
+                  fail(e);
+                } finally {
+                  setBusy(false);
+                }
+              }}>
+                <CheckCircle2 size={18} /> Confirmar importação
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      <Card title="Documentos importados">
+        {docs.length === 0 ? <Empty title="Nenhuma nota importada" /> : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Importado em</th><th>Origem</th><th>Fornecedor</th><th>Número</th><th className="num">Linhas</th><th className="num">Total</th><th></th></tr></thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.id}>
+                    <td className="small">{fmtDateTime(d.importedAt)}</td>
+                    <td><Badge>{d.source === 'xml_nfe' ? 'XML NF-e' : d.source.toUpperCase()}</Badge></td>
+                    <td className="small">{d.supplierName || '—'}</td>
+                    <td className="small">{d.number ? `${d.number}/${d.series}` : d.fileName}</td>
+                    <td className="num">{d.lines.filter((l) => l.action !== 'ignorar').length}</td>
+                    <td className="num">{formatBRL(d.totalCents)}</td>
+                    <td><Button size="sm" onClick={() => setView(d)}>Detalhes</Button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+      {view && <DocModal doc={view} onClose={() => setView(null)} />}
+    </>
+  );
+}
+
+function DocModal({ doc, onClose }: { doc: PurchaseDoc; onClose: () => void }) {
+  const { bySku } = useCatalog();
+  useEffect(() => undefined, []);
+  return (
+    <Modal title={doc.number ? `NF-e ${doc.number}/${doc.series}` : doc.fileName} size="wide" onClose={onClose}>
+      <div className="stack">
+        {doc.accessKey && <p className="tiny muted">Chave: {doc.accessKey}</p>}
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Item</th><th>Ação</th><th>Produto</th><th className="num">Qtd. estoque</th><th className="num">Custo</th></tr></thead>
+            <tbody>
+              {doc.lines.map((l) => (
+                <tr key={l.lineNo}>
+                  <td className="small">{l.description}</td>
+                  <td><Badge tone={l.action === 'ignorar' ? 'neutral' : 'ok'}>{l.action}</Badge></td>
+                  <td className="small">{bySku.get(l.skuId)?.label ?? '—'}</td>
+                  <td className="num">{formatQty(l.qty * l.conversion)}</td>
+                  <td className="num">{formatBRL(l.unitCostCents)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Modal>
+  );
+}

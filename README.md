@@ -1,0 +1,126 @@
+# PDV Varejo — versão local de validação
+
+PDV (ponto de venda) para varejo brasileiro: React + TypeScript (strict) + Vite, com dados em **IndexedDB** (Dexie) no próprio navegador.
+
+> **Situação desta etapa:** local-first. **Nenhum serviço externo está conectado**: nada de Supabase, GitHub ou Vercel, e não há NFC-e.
+> O comprovante impresso é **sem valor fiscal**. Os dados ficam somente no navegador e no dispositivo em que foram criados.
+
+## Como rodar
+
+Requisitos: Node 18+ (testado com Node 22).
+
+```bash
+cd pdv
+npm install
+npm run dev        # http://localhost:5173
+npm test           # 19 testes (domínio e serviços com IndexedDB simulado)
+npm run build      # checagem de tipos + build estático em dist/
+npm run preview    # serve o build em http://localhost:4173
+```
+
+No primeiro acesso, o assistente pede:
+- o nome da loja;
+- o nome e o PIN do administrador;
+- se deve carregar os **produtos de demonstração** e **30 dias de vendas fictícias**. Os dois vêm identificados como exemplo.
+
+A câmera (leitura de código de barras) só funciona em `https://` ou `localhost`.
+
+## Módulos
+
+| Tela | O que faz |
+|---|---|
+| **Vender** | <ul><li>Busca por nome, código interno ou código de barras.</li><li>Leitor USB/Bluetooth no modo teclado, ou câmera.</li><li>Carrinho com imagem, variação, desconto e subtotal.</li><li>Aviso de estoque negativo.</li><li>Código desconhecido: cadastrar o produto ou vincular o código a um existente.</li><li>Suspender e recuperar vendas.</li><li>O rascunho é salvo automaticamente.</li></ul> |
+| **Pagamento** | <ul><li>Formas configuráveis.</li><li>Dinheiro com troco.</li><li>Divisão por valor, por pessoa ou por itens, inclusive quantidades parciais. Cada unidade só pode ser paga uma vez.</li><li>Maquininha e parcelas, com taxa e líquido estimados.</li><li>“Pendurar conta / Fiado” com cliente, vencimento e autorização.</li></ul> |
+| **Caixa** | <ul><li>Abertura obrigatória.</li><li>Troco sugerido a partir do fechamento anterior. Pode ser editado, informando o motivo.</li><li>Sangria, reforço, saída e entrada avulsa.</li><li>Fechamento em 4 passos: contagem por cédulas e moedas, conferência (esperado × contado), destino (retirada + troco do dia seguinte) e resumo.</li></ul> |
+| **Fiado e clientes** | Contas em aberto, recebimentos parciais, quitação, cancelamento por administrador e histórico. |
+| **Histórico** | <ul><li>Vendas com filtros: data, hora, operador, forma de pagamento, situação, cliente, produto, categoria e valor.</li><li>Detalhe da venda, cancelamento e devolução parcial.</li><li>Valor efetivamente recebido da maquininha.</li><li>Trilha de auditoria.</li></ul> |
+| **Produtos** | <ul><li>Produto com variações: cada SKU tem códigos, imagem, custo, preço, estoque e dados fiscais próprios.</li><li>Foto local, reduzida para 800 px.</li><li>Histórico de preço.</li></ul> |
+| **Estoque** | <ul><li>Saldos com alertas: abaixo do mínimo, zerado e negativo.</li><li>Movimentações manuais com motivo.</li><li>Inventário com contagem, divergências e aplicação.</li></ul> |
+| **Precificação** | <ul><li>Margem, markup e preço sugerido para a margem mínima (30%) e a desejada (40%).</li><li>Simulação e aplicação com motivo.</li></ul> |
+| **Importar notas** | <ul><li>NF-e (XML) e CSV.</li><li>Prévia, vínculo com produtos, conversão de embalagem e bloqueio de nota repetida.</li><li>O estoque só entra após confirmação.</li><li>PDF não é importado automaticamente.</li></ul> |
+| **Relatórios** | <ul><li>Visão geral, produtos, recorrência por SKU, taxas e recebíveis, caixa, fiado e estoque.</li><li>Exportação CSV e impressão/PDF.</li><li>As definições das métricas aparecem na própria tela.</li></ul> |
+| **Configurações** | Loja e regras, operadores, formas de pagamento, maquininhas e tabelas de taxas com vigência, atalhos, levantamento fiscal (sem segredos), backup e integrações. |
+
+### Atalhos padrão
+
+Os atalhos podem ser alterados em Configurações → Atalhos.
+
+| Tecla | Ação |
+|---|---|
+| F1 | Ajuda |
+| F2 | Busca |
+| F3 | Pagamento |
+| F4 | Nova venda / limpar |
+| F5 | Histórico |
+| F6 | Caixa |
+| F7 | Fiado |
+| Esc | Fecha diálogos |
+
+## Regras de cálculo
+
+- **Dinheiro esperado na gaveta** = abertura + vendas em dinheiro + fiado recebido em dinheiro + reforços/entradas − sangrias − estornos em espécie − outras saídas.
+  - Pix, cartão e transferência **não** entram na gaveta.
+- **Margem** = (preço − custo) / preço.
+- **Markup** = (preço − custo) / custo.
+- **Preço para margem m** = custo / (1 − m), arredondado para cima no centavo.
+- **Taxa da maquininha**:
+  - usa a tabela vigente na data do pagamento (a maior `validFrom` que seja menor ou igual à data);
+  - fica gravada no pagamento;
+  - não altera o total da venda nem o caixa;
+  - uma tabela nova **não** é retroativa. Recálculo só por ação explícita do administrador, com motivo e registro.
+- **Recorrência por SKU** = unidades vendidas ÷ dias do período. Por semana = ×7; por mês = ×30.
+  - O resultado é marcado como “poucos dados” quando o período tem menos de 7 dias ou menos de 3 dias com venda.
+  - É uma média histórica, não uma previsão.
+- **Valores** em centavos inteiros; percentuais em pontos-base (1% = 100). Isso evita erros de arredondamento.
+
+## Modelo de dados (IndexedDB, `src/data/db.ts`)
+
+| Grupo | Tabelas |
+|---|---|
+| Cadastros | `settings`, `operators`, `customers`, `suppliers`, `categories` |
+| Catálogo | `products`, `skus` (variação vendável; `barcodes` com índice múltiplo), `images` (Blob), `priceHistory` |
+| Vendas e recebimentos | `paymentMethods`, `acquirers`, `feeSchedules`, `sales` (itens e divisões embutidos), `payments`, `receivables`, `receivableEvents` |
+| Caixa | `cashSessions`, `cashMovements` (`physicalCash` indica o que entra na gaveta) |
+| Estoque e compras | `stockMovements`, `inventories`, `purchases` (índice `accessKey` contra duplicidade) |
+| Sistema | `drafts`, `audit`, `meta` |
+
+- Os tipos estão em `src/domain/types.ts`.
+- Toda gravação passa pelos serviços em `src/services/*`. Cada operação roda em uma transação e gera um registro de auditoria.
+- Nada é apagado fisicamente: cancelamentos e devoluções criam movimentos vinculados.
+- As regras puras, sem banco, ficam em `src/domain/*`: dinheiro, preço, taxas, caixa, carrinho e divisão, relatórios e importadores.
+
+## Backup
+
+Configurações → Backup:
+
+- **Exportar**: gera um arquivo JSON com todos os dados, inclusive as imagens. Faça ao menos um por dia e guarde fora do computador.
+- **Validar / restaurar**:
+  - o arquivo é verificado antes de qualquer gravação: formato, versão, chaves, duplicidades e vínculos;
+  - a restauração substitui todos os dados atuais em uma única transação, após confirmação.
+- **Armazenamento persistente**: o app pede ao navegador que não apague os dados sozinho.
+
+## Limitações conhecidas
+
+- Os dados ficam em um único navegador e dispositivo, sem sincronização. Limpar os dados do navegador apaga o PDV.
+- A identificação de operador é local: nome + PIN, com hash SHA-256. Não é autenticação forte.
+- **NFC-e não implementada.** A arquitetura está preparada (`src/integrations/fiscal.ts`), mas a emissão fica desativada no código: o tipo `nfceEnabled: false` é literal.
+- A importação de PDF não é automática: use o XML da NF-e ou CSV.
+- Os dados fiscais dos produtos começam como **pendentes de revisão**.
+  - Os que vêm da NF-e de compra são marcados com origem “nf-e de compra”.
+  - O sistema não classifica tributação pelo nome do produto.
+- As taxas da maquininha de demonstração são **exemplos**. Cadastre as taxas reais do seu contrato.
+
+## Para emitir NFC-e no futuro (depende de você / contabilidade)
+
+UF e regime tributário, credenciamento NFC-e na SEFAZ, certificado digital (A1 de preferência), CSC e seu ID, regras fiscais por produto (NCM, CEST, CFOP, CST/CSOSN, alíquotas) validadas pela contabilidade, escolha entre emissão direta ou provedor, plano de contingência e testes em **homologação** antes da produção. Os segredos (certificado e CSC) ficarão em um servidor, nunca no navegador.
+
+## Próximos passos (somente com sua aprovação)
+
+1. Criar um repositório GitHub próprio do PDV e um projeto Vercel separado.
+2. Supabase:
+   - schema espelhando as tabelas acima, com RLS por loja e usuário;
+   - Auth para operadores;
+   - Storage para imagens;
+   - migração dos dados locais pelo backup JSON, com revisão de duplicidades.
+3. Sincronização entre aparelhos (`src/integrations/remote.ts` descreve o plano).
+4. NFC-e via provedor homologado, depois do levantamento fiscal.

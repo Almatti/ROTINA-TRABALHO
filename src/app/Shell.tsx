@@ -1,0 +1,133 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  BarChart3,
+  Boxes,
+  Calculator,
+  FileInput,
+  HandCoins,
+  History,
+  Keyboard,
+  LogOut,
+  Moon,
+  Package,
+  Settings,
+  ShoppingCart,
+  Sun,
+  Wallet,
+} from 'lucide-react';
+import { useApp, type Route } from './context';
+import { fmtLongDate } from '../domain/dates';
+import { Button, Initials, cx } from '../ui/kit';
+import { setSessionOperator } from '../services/operators';
+
+export const NAV: { route: Route; label: string; short: string; icon: ReactNode; group: string; key?: keyof ReturnType<typeof useApp>['settings']['shortcuts'] }[] = [
+  { route: 'pdv', label: 'Vender', short: 'Vender', icon: <ShoppingCart size={19} />, group: 'Operação' },
+  { route: 'caixa', label: 'Caixa', short: 'Caixa', icon: <Wallet size={19} />, group: 'Operação', key: 'cash' },
+  { route: 'fiado', label: 'Fiado e clientes', short: 'Fiado', icon: <HandCoins size={19} />, group: 'Operação', key: 'customer' },
+  { route: 'historico', label: 'Histórico', short: 'Histórico', icon: <History size={19} />, group: 'Operação', key: 'history' },
+  { route: 'produtos', label: 'Produtos', short: 'Produtos', icon: <Package size={19} />, group: 'Catálogo' },
+  { route: 'estoque', label: 'Estoque', short: 'Estoque', icon: <Boxes size={19} />, group: 'Catálogo' },
+  { route: 'precificacao', label: 'Precificação', short: 'Preços', icon: <Calculator size={19} />, group: 'Catálogo' },
+  { route: 'importar', label: 'Importar notas', short: 'Notas', icon: <FileInput size={19} />, group: 'Catálogo' },
+  { route: 'relatorios', label: 'Relatórios', short: 'Relatórios', icon: <BarChart3 size={19} />, group: 'Gestão' },
+  { route: 'config', label: 'Configurações', short: 'Config.', icon: <Settings size={19} />, group: 'Gestão' },
+  { route: 'ajuda', label: 'Atalhos e ajuda', short: 'Ajuda', icon: <Keyboard size={19} />, group: 'Gestão', key: 'help' },
+];
+
+function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="clock" aria-label="Data e hora atual">
+      <span className="time">{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+      <span className="date">{fmtLongDate(now)}</span>
+    </div>
+  );
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  const { route, go, settings, operator, session, theme, setTheme, confirm } = useApp();
+  const current = NAV.find((n) => n.route === route);
+  let lastGroup = '';
+  const logout = async () => {
+    const ok = await confirm({ title: 'Trocar operador', message: 'Encerrar a identificação do operador neste terminal? O caixa continua aberto.' });
+    if (ok) await setSessionOperator('');
+  };
+  return (
+    <div className="shell">
+      <aside className="sidebar" aria-label="Menu principal">
+        <div className="brand">
+          <div className="brand-logo">P</div>
+          <div>
+            <div className="brand-name">
+              PDV<span>.</span>
+            </div>
+            <div className="brand-sub ellipsis" style={{ maxWidth: 150 }}>
+              {settings.storeName}
+            </div>
+          </div>
+        </div>
+        {NAV.map((n) => {
+          const header = n.group !== lastGroup ? <div className="nav-group">{n.group}</div> : null;
+          lastGroup = n.group;
+          return (
+            <div key={n.route} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'inherit' }}>
+              {header}
+              <button className={cx('nav-item', route === n.route && 'active')} onClick={() => go(n.route)} title={n.label} aria-current={route === n.route ? 'page' : undefined}>
+                {n.icon}
+                <span className="label">{n.label}</span>
+                {n.key && settings.shortcutsEnabled && <span className="kbd">{settings.shortcuts[n.key]}</span>}
+              </button>
+            </div>
+          );
+        })}
+        <div className="sidebar-foot">
+          <div className="who">
+            <Initials name={operator?.name ?? '?'} sm />
+            <div className="detail grow" style={{ minWidth: 0 }}>
+              <div className="strong ellipsis" style={{ color: '#fff' }}>
+                {operator?.name}
+              </div>
+              <div className="tiny" style={{ color: '#8fb3d1' }}>
+                {operator?.role === 'admin' ? 'Administrador' : 'Operador'} · {settings.terminalName}
+              </div>
+            </div>
+            <button className="btn ghost icon sm detail" style={{ color: '#bdd8e9' }} onClick={logout} title="Trocar operador" aria-label="Trocar operador">
+              <LogOut size={16} />
+            </button>
+          </div>
+        </div>
+      </aside>
+      <div className="main">
+        <header className="topbar">
+          <h1 className="ellipsis">{current?.label}</h1>
+          <div className="spacer" />
+          <button className={cx('pill-status', session ? 'open' : 'closed')} onClick={() => go('caixa')} title="Situação do caixa">
+            <span className={cx('dot', session && 'pulse')} />
+            <span className="hide-mobile">{session ? `Caixa aberto` : 'Caixa fechado'}</span>
+            <span className="only-mobile">{session ? 'Aberto' : 'Fechado'}</span>
+          </button>
+          <Clock />
+          <Button variant="ghost" icon onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Alternar tema claro/escuro" title="Alternar tema">
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </Button>
+          <span className="only-mobile" onClick={logout} role="button" aria-label="Trocar operador">
+            <Initials name={operator?.name ?? '?'} sm />
+          </span>
+        </header>
+        <main className="content">{children}</main>
+      </div>
+      <nav className="mobile-nav" aria-label="Menu">
+        {NAV.map((n) => (
+          <button key={n.route} className={cx(route === n.route && 'active')} onClick={() => go(n.route)}>
+            {n.icon}
+            {n.short}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}

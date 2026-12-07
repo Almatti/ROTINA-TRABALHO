@@ -1,0 +1,136 @@
+// Confirmação de documento de compra importado: cria/vincula produtos e dá entrada no estoque
+// SOMENTE após confirmação. A mesma NF-e (chave de acesso) não é importada duas vezes.
+import { db, uid } from '../data/db';
+import type { PurchaseDoc, PurchaseLine } from '../domain/types';
+import { nowISO } from '../domain/dates';
+import { formatBRL, roundCents } from '../domain/money';
+import { audit, BusinessError } from './core';
+import { applyStock } from './stock';
+import { emptyFiscal, newProduct, newSku } from './products';
+import type { ParsedPurchase } from '../domain/importers';
+
+export async function alreadyImported(accessKey: string): Promise<PurchaseDoc | undefined> {
+  if (!accessKey) return undefined;
+  return db.purchases.where('accessKey').equals(accessKey).first();
+}
+
+export interface DuplicateHint {
+  skuId: string;
+  label: string;
+  reason: 'codigo_barras' | 'codigo_fornecedor' | 'descricao';
+}
+
+export async function suggestMatches(line: PurchaseLine, supplierId: string): Promise<DuplicateHint[]> {
+  const hints: DuplicateHint[] = [];
+  const add = async (skuId: string, reason: DuplicateHint['reason']) => {
+    if (hints.some((h) => h.skuId === skuId)) return;
+    const s = await db.skus.get(skuId);
+    const p = s ? await db.products.get(s.productId) : undefined;
+    if (s && p) hints.push({ skuId, label: p.name + (s.variantName ? ` – ${s.variantName}` : ''), reason });
+  };
+  if (line.barcode) for (const s of await db.skus.where('barcodes').equals(line.barcode).toArray()) await add(s.id, 'codigo_barras');
+  if (line.supplierCode) for (const s of await db.skus.where('internalCode').equals(line.supplierCode).toArray()) await add(s.id, 'codigo_fornecedor');
+  const words = line.description.toLowerCase().split(/\s+/).filter((w) => w.length > 3).slice(0, 3);
+  if (words.length) {
+    const prods = await db.products.filter((p) => words.every((w) => p.name.toLowerCase().includes(w)) && (!supplierId || !p.supplierId || p.supplierId === supplierId)).limit(5).toArray();
+    for (const p of prods) for (const s of await db.skus.where('productId').equals(p.id).toArray()) await add(s.id, 'descricao');
+  }
+  return hints;
+}
+
+export async function confirmPurchase(operatorId: string, parsed: ParsedPurchase, lines: PurchaseLine[], fileName: string, defaultMarginBp: number) {
+  if (!lines.some((l) => l.action !== 'ignorar')) throw new BusinessError('Nenhuma linha selecionada para importar.');
+  for (const l of lines) {
+    if (l.action === 'vincular' && !l.skuId) throw new BusinessError(`Linha ${l.lineNo}: selecione o produto a vincular.`);
+    if (l.action !== 'ignorar' && !(l.qty > 0 && l.conversion > 0)) throw new BusinessError(`Linha ${l.lineNo}: quantidade/conversão inválida.`);
+  }
+  return db.transaction('rw', [db.purchases, db.suppliers, db.products, db.skus, db.stockMovements, db.priceHistory, db.audit], async () => {
+    if (parsed.accessKey) {
+      const dup = await db.purchases.where('accessKey').equals(parsed.accessKey).first();
+      if (dup) throw new BusinessError(`Esta NF-e já foi importada em ${new Date(dup.importedAt).toLocaleString('pt-BR')}. O estoque não será duplicado.`);
+    }
+    const now = nowISO();
+    let supplierId = '';
+    if (parsed.supplierCnpj || parsed.supplierName) {
+      const existing = parsed.supplierCnpj ? await db.suppliers.where('cnpj').equals(parsed.supplierCnpj).first() : undefined;
+      if (existing) supplierId = existing.id;
+      else {
+        supplierId = uid();
+        await db.suppliers.add({ id: supplierId, name: parsed.supplierName || 'Fornecedor', cnpj: parsed.supplierCnpj, phone: '', notes: 'Criado pela importação de NF-e', createdAt: now });
+      }
+    }
+    const docId = uid();
+    const ref = parsed.accessKey ? `NF-e ${parsed.number}/${parsed.series} chave ${parsed.accessKey}` : `Importação ${fileName}`;
+    const finalLines: PurchaseLine[] = [];
+    for (const l of lines) {
+      if (l.action === 'ignorar') {
+        finalLines.push(l);
+        continue;
+      }
+      const stockQty = +(l.qty * l.conversion).toFixed(3);
+      const unitCost = roundCents(l.unitCostCents / l.conversion);
+      let skuId = l.skuId;
+      const fiscalFromDoc = {
+        ...emptyFiscal(),
+        ncm: l.ncm,
+        cest: l.cest,
+        origem: l.origem,
+        cstCsosn: '',
+        cfopCompraRef: l.cfop,
+        source: 'nfe_compra' as const,
+        sourceRef: ref,
+        updatedAt: now,
+        review: 'pendente' as const,
+        observacoes: l.cstCsosn ? `CST/CSOSN no documento do fornecedor: ${l.cstCsosn} (refere-se à operação do fornecedor; revisar para a venda).` : '',
+      };
+      if (l.action === 'criar') {
+        const p = { ...newProduct(), name: l.description, unit: l.unit || 'UN', supplierId, notes: `Criado a partir de ${ref}` };
+        const s = { ...newSku(p.id), internalCode: l.supplierCode ? `F-${l.supplierCode}` : '', barcodes: l.barcode ? [l.barcode] : [], costCents: unitCost, priceCents: Math.ceil(unitCost / (1 - defaultMarginBp / 10000)), unit: l.unit || 'UN', fiscal: fiscalFromDoc };
+        if (s.internalCode && (await db.skus.where('internalCode').equals(s.internalCode).count())) s.internalCode = '';
+        if (l.barcode && (await db.skus.where('barcodes').equals(l.barcode).count())) s.barcodes = [];
+        await db.products.add(p);
+        await db.skus.add(s);
+        await db.priceHistory.add({ id: uid(), skuId: s.id, at: now, operatorId, oldCostCents: 0, newCostCents: unitCost, oldPriceCents: 0, newPriceCents: s.priceCents, reason: `Cadastro via importação (${ref}) – preço sugerido p/ margem desejada, revisar` });
+        skuId = s.id;
+      } else {
+        const s = await db.skus.get(skuId);
+        if (!s) throw new BusinessError(`Linha ${l.lineNo}: produto vinculado não existe.`);
+        if (s.costCents !== unitCost) {
+          await db.priceHistory.add({ id: uid(), skuId: s.id, at: now, operatorId, oldCostCents: s.costCents, newCostCents: unitCost, oldPriceCents: s.priceCents, newPriceCents: s.priceCents, reason: `Custo atualizado pela importação (${ref})` });
+          await db.skus.update(s.id, { costCents: unitCost });
+        }
+        const conflicts = (s.fiscal.ncm && l.ncm && s.fiscal.ncm !== l.ncm) || (s.fiscal.cest && l.cest && s.fiscal.cest !== l.cest);
+        if (conflicts) {
+          await db.skus.update(s.id, { fiscal: { ...s.fiscal, review: 'conflito', observacoes: `${s.fiscal.observacoes}\nConflito com ${ref}: NCM ${l.ncm} CEST ${l.cest}`.trim() } });
+        } else if (!s.fiscal.ncm && l.ncm) {
+          await db.skus.update(s.id, { fiscal: { ...fiscalFromDoc, cfopVenda: s.fiscal.cfopVenda, cstCsosn: s.fiscal.cstCsosn } });
+        }
+        if (l.barcode && !s.barcodes.includes(l.barcode) && !(await db.skus.where('barcodes').equals(l.barcode).count())) {
+          await db.skus.update(s.id, { barcodes: [...s.barcodes, l.barcode] });
+        }
+      }
+      await applyStock({ skuId, type: 'entrada', qty: stockQty, reason: `Entrada ${ref} – linha ${l.lineNo}`, refType: 'compra', refId: docId, operatorId, unitCostCents: unitCost, at: now });
+      finalLines.push({ ...l, skuId });
+    }
+    const doc: PurchaseDoc = {
+      id: docId,
+      source: parsed.source,
+      accessKey: parsed.accessKey,
+      number: parsed.number,
+      series: parsed.series,
+      issueDate: parsed.issueDate,
+      supplierId,
+      supplierName: parsed.supplierName,
+      supplierCnpj: parsed.supplierCnpj,
+      totalCents: parsed.totalCents,
+      fileName,
+      lines: finalLines,
+      status: 'confirmado',
+      importedAt: now,
+      operatorId,
+    };
+    await db.purchases.add(doc);
+    await audit(operatorId, 'compra.importar', 'purchase', docId, `Importado ${ref}: ${finalLines.filter((l) => l.action !== 'ignorar').length} linha(s), total ${formatBRL(parsed.totalCents)}`);
+    return doc;
+  });
+}
