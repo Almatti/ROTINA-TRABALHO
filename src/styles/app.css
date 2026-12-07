@@ -536,3 +536,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 }
 .cart-customer:hover { border-color: var(--primary); color: var(--text); }
 .receipt { white-space: normal; }
+
+/* ---------- Imagem da web ---------- */
+.drop-zone {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 22px 16px;
+  border: 2px dashed var(--border-strong); border-radius: var(--r-lg); background: var(--surface-2);
+  transition: border-color .2s var(--ease), background .2s var(--ease);
+}
+.drop-zone.over { border-color: var(--primary); background: var(--chip); }

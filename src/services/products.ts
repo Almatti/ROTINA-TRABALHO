@@ -5,7 +5,7 @@ import { nowISO } from '../domain/dates';
 import { audit, BusinessError } from './core';
 
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
-export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
 
 export function emptyFiscal(): FiscalData {
   return {

@@ -1,7 +1,7 @@
 // Cadastro de produtos e variações (SKUs), com imagem, códigos, custo/preço e dados fiscais.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Barcode, Copy, ImagePlus, Layers, Plus, Power, Search, ShieldAlert, Trash2, Upload } from 'lucide-react';
+import { Barcode, Copy, Globe, ImagePlus, Layers, Plus, Power, Search, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { db } from '../data/db';
 import type { FiscalData, Product, Sku } from '../domain/types';
 import { formatBRL, formatBp, formatQty } from '../domain/money';
@@ -12,6 +12,7 @@ import { useApp } from '../app/context';
 import { searchCatalog, useCatalog, useLookups } from '../app/hooks';
 import { newProduct, newSku, prepareImage, saveCategory, saveProduct, saveSupplier, setProductActive, storeImage } from '../services/products';
 import { manualStockMovement } from '../services/stock';
+import { WebImageModal } from './WebImageModal';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, NumberInput, Select, Switch, Tabs, Thumb } from '../ui/kit';
 
 export function ProdutosPage() {
@@ -167,6 +168,8 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
   const [openSku, setOpenSku] = useState(0);
   const [tab, setTab] = useState<'dados' | 'fiscal' | 'historico'>('dados');
   const fileRef = useRef<HTMLInputElement>(null);
+  // undefined = fechado; null = foto do produto; número = foto da variação
+  const [webFor, setWebFor] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
     if (product) return;
@@ -242,6 +245,9 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={(e) => pickImage(e.target.files?.[0])} />
               <Button size="sm" onClick={() => fileRef.current?.click()}>
                 <ImagePlus size={15} /> {product.imageId || newImage ? 'Trocar' : 'Foto'}
+              </Button>
+              <Button size="sm" variant="soft" onClick={() => setWebFor(null)}>
+                <Globe size={15} /> Da web
               </Button>
               {(product.imageId || newImage) && (
                 <Button size="sm" variant="ghost" onClick={() => { if (product.imageId) setRemovedImages([...removedImages, product.imageId]); setProduct({ ...product, imageId: '' }); setNewImage(null); }}>
@@ -407,7 +413,7 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
                   {(product.hasVariants || skus.length > 1) && (
                     <div className="row between">
                       <div className="row">
-                        <SkuImage sku={s} onPick={(f) => pickImage(f, openSku)} onRemove={() => { if (s.imageId) setRemovedImages([...removedImages, s.imageId]); setSku(openSku, { imageId: '', newImage: undefined }); }} />
+                        <SkuImage sku={s} onWeb={() => setWebFor(openSku)} onPick={(f) => pickImage(f, openSku)} onRemove={() => { if (s.imageId) setRemovedImages([...removedImages, s.imageId]); setSku(openSku, { imageId: '', newImage: undefined }); }} />
                       </div>
                       <div className="row">
                         <Switch checked={s.active} onChange={(v) => setSku(openSku, { active: v })} label="Variação ativa" />
@@ -430,11 +436,18 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
           )}
         </div>
       </div>
+      {webFor !== undefined && (
+        <WebImageModal
+          query={[product.name, product.brand, webFor != null ? skus[webFor]?.variantName : ''].filter(Boolean).join(' ')}
+          onClose={() => setWebFor(undefined)}
+          onPick={(f) => pickImage(f, webFor ?? undefined)}
+        />
+      )}
     </Modal>
   );
 }
 
-function SkuImage({ sku, onPick, onRemove }: { sku: SkuForm; onPick: (f: File | undefined) => void; onRemove: () => void }) {
+function SkuImage({ sku, onPick, onRemove, onWeb }: { sku: SkuForm; onPick: (f: File | undefined) => void; onRemove: () => void; onWeb: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const url = useMemo(() => (sku.newImage ? URL.createObjectURL(sku.newImage) : ''), [sku.newImage]);
   return (
@@ -443,6 +456,9 @@ function SkuImage({ sku, onPick, onRemove }: { sku: SkuForm; onPick: (f: File | 
       <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => onPick(e.target.files?.[0])} />
       <Button size="sm" variant="ghost" onClick={() => ref.current?.click()}>
         <Upload size={14} /> Foto da variação
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onWeb}>
+        <Globe size={14} /> Da web
       </Button>
       {(sku.imageId || sku.newImage) && <Button size="sm" variant="ghost" icon onClick={onRemove} aria-label="Remover foto"><Trash2 size={14} /></Button>}
     </>
