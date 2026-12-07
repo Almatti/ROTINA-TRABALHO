@@ -1,5 +1,5 @@
 {
-  "atualizadoEm": "2026-12-04",
+  "atualizadoEm": "2026-12-07",
   "leads": [
     {
       "id": "2026-12-04-1",
@@ -80,6 +80,86 @@
       "motivo": "Choperia que compra chopp com frequência: possível ponto fixo. A página é de 2022, confirme se ainda funciona antes de ligar.",
       "para": "jk",
       "capturadoEm": "2026-12-04"
+    },
+    {
+      "id": "2026-12-07-1",
+      "nome": "Agnelo Eventos Assessoria e Cerimonial",
+      "categoria": "Assessoria e cerimonial",
+      "cidade": "Araçatuba",
+      "endereco": "Rua Aviação, 1184 - Aviação - Araçatuba/SP",
+      "telefone": "(18) 3624-1392",
+      "whatsapp": "",
+      "instagram": "",
+      "site": "",
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Agnelo%20Eventos%20Assessoria%20e%20Cerimonial%20Ara%C3%A7atuba%20SP",
+      "fonte": "https://www.encontraaracatuba.com.br/e/eventos-em-aracatuba.shtml",
+      "motivo": "Organiza festas e casamentos: pode indicar o chopp da JK para os eventos que atende. Boa parceria de indicação.",
+      "para": "jk",
+      "capturadoEm": "2026-12-07"
+    },
+    {
+      "id": "2026-12-07-2",
+      "nome": "Recanto Silili",
+      "categoria": "Espaço de eventos",
+      "cidade": "Araçatuba",
+      "endereco": "Rua Imaculado Coração de Maria, 169 - Jardim Brasil - Araçatuba/SP",
+      "telefone": "(18) 3624-4727",
+      "whatsapp": "",
+      "instagram": "",
+      "site": "",
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Recanto%20Silili%20Ara%C3%A7atuba%20SP",
+      "fonte": "https://www.encontraaracatuba.com.br/e/eventos-em-aracatuba.shtml",
+      "motivo": "Espaço de festas no bairro: quem aluga o local precisa de bebida entregue.",
+      "para": "jk",
+      "capturadoEm": "2026-12-07"
+    },
+    {
+      "id": "2026-12-07-3",
+      "nome": "A Fazenda Eventos",
+      "categoria": "Espaço de eventos rural",
+      "cidade": "Araçatuba",
+      "endereco": "Estrada Municipal Colônia 5, s/n - Araçatuba/SP",
+      "telefone": "(18) 3609-4182",
+      "whatsapp": "",
+      "instagram": "",
+      "site": "",
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=A%20Fazenda%20Eventos%20Ara%C3%A7atuba%20SP",
+      "fonte": "https://www.encontraaracatuba.com.br/e/eventos-em-aracatuba.shtml",
+      "motivo": "Espaço de eventos na zona rural, longe de mercados: entregar o chopp pronto no local é uma grande facilidade.",
+      "para": "jk",
+      "capturadoEm": "2026-12-07"
+    },
+    {
+      "id": "2026-12-07-4",
+      "nome": "Buffet Sandalusq",
+      "categoria": "Buffet",
+      "cidade": "Araçatuba",
+      "endereco": "Rua Castro Alves, 62 - São Joaquim - Araçatuba/SP",
+      "telefone": "(18) 3608-4253",
+      "whatsapp": "",
+      "instagram": "",
+      "site": "",
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Buffet%20Sandalusq%20Ara%C3%A7atuba%20SP",
+      "fonte": "https://www.encontraaracatuba.com.br/b/buffets-em-aracatuba.shtml",
+      "motivo": "Buffet de festas: pode incluir o chopp da JK no pacote ou indicar para os clientes.",
+      "para": "jk",
+      "capturadoEm": "2026-12-07"
+    },
+    {
+      "id": "2026-12-07-5",
+      "nome": "Zupa Loopa",
+      "categoria": "Buffet de festas",
+      "cidade": "Araçatuba",
+      "endereco": "Rua Andradina, 113 - Saudade - Araçatuba/SP",
+      "telefone": "(18) 3621-7567",
+      "whatsapp": "",
+      "instagram": "",
+      "site": "",
+      "mapsUrl": "https://www.google.com/maps/search/?api=1&query=Zupa%20Loopa%20Ara%C3%A7atuba%20SP",
+      "fonte": "https://www.encontraaracatuba.com.br/b/buffets-em-aracatuba.shtml",
+      "motivo": "Buffet de festas: os adultos da festa costumam querer chopp. Pode virar parceria de indicação.",
+      "para": "jk",
+      "capturadoEm": "2026-12-07"
     }
   ]
 }
