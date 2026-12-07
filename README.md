@@ -25,6 +25,17 @@ No primeiro acesso, o assistente pede:
 
 A câmera (leitura de código de barras) só funciona em `https://` ou `localhost`.
 
+## Instalar como app
+
+O PDV pode ser instalado como aplicativo e abre mesmo sem internet (os dados já ficam no aparelho).
+
+- **Computador (Chrome ou Edge):** abra o endereço e clique no ícone de instalar na barra de endereço, ou menu ⋮ → “Instalar PDV Varejo”.
+- **Android (Chrome):** menu ⋮ → “Instalar app” ou “Adicionar à tela inicial”.
+- **iPhone/iPad (Safari):** botão Compartilhar → “Adicionar à Tela de Início”.
+
+Cada aparelho instalado tem os **próprios dados** (não sincroniza até a etapa do Supabase). Faça backup em Configurações → Backup.
+Atualizações publicadas chegam sozinhas na próxima vez que o app abrir com internet.
+
 ## Módulos
 
 | Tela | O que faz |
