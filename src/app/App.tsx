@@ -56,8 +56,8 @@ function Welcome() {
   const [storeName, setStoreName] = useState('');
   const [adminName, setAdminName] = useState('');
   const [pin, setPin] = useState('');
-  const [demo, setDemo] = useState(true);
-  const [history, setHistory] = useState(true);
+  const [demo, setDemo] = useState(false);
+  const [history, setHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   return (
@@ -86,7 +86,7 @@ function Welcome() {
         <Field label="PIN do administrador (opcional, 4 a 8 dígitos)" hint="Usado para autorizar fiado, descontos altos e cancelamentos. Não é uma senha de segurança forte.">
           <Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} />
         </Field>
-        <Switch checked={demo} onChange={setDemo} label="Carregar produtos de demonstração (identificados como exemplo)" />
+        <Switch checked={demo} onChange={setDemo} label="Carregar produtos de demonstração (só para treinar; deixe desligado para uso real)" />
         {demo && <Switch checked={history} onChange={setHistory} label="Gerar 30 dias de vendas fictícias para testar relatórios" />}
         {err && <Alert tone="danger">{err}</Alert>}
         <Button

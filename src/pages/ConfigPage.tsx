@@ -1,7 +1,7 @@
 // Configurações: loja, operadores, formas de pagamento, maquininhas/taxas, atalhos, fiscal, backup e integrações.
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CloudOff, Database, Download, FileCheck2, HardDrive, KeyRound, Keyboard, Plus, ShieldCheck, Store, Trash2, Upload, Users, Wallet } from 'lucide-react';
+import { CloudOff, Database, Rocket, Download, FileCheck2, HardDrive, KeyRound, Keyboard, Plus, ShieldCheck, Store, Trash2, Upload, Users, Wallet } from 'lucide-react';
 import { db, uid } from '../data/db';
 import type { Acquirer, FeeSchedule, Operator, PaymentMethod, ShortcutMap, StoreSettings } from '../domain/types';
 import { formatBp, parsePercentToBp } from '../domain/money';
@@ -12,6 +12,7 @@ import { useLookups } from '../app/hooks';
 import { DEFAULT_SHORTCUTS, saveSettings } from '../services/core';
 import { saveOperator } from '../services/operators';
 import { addFeeSchedule, saveAcquirer, savePaymentMethod } from '../services/payments';
+import { startFresh } from '../data/reset';
 import { exportBackup, restoreBackup, storageInfo, validateBackup, requestPersistence, type BackupFile, type BackupValidation } from '../data/backup';
 import { fiscalProvider } from '../integrations/fiscal';
 import { changeOwnerPassword, ownerSecretStatus } from '../services/authz';
@@ -422,6 +423,48 @@ function Fiscal() {
   );
 }
 
+function StartFresh({ onBackup, busy }: { onBackup: () => Promise<void>; busy: boolean }) {
+  const { operator, toast, fail, confirm, requestAdmin } = useApp();
+  const demoCount = useLiveQuery(() => db.products.filter((p) => p.notes === 'Produto de demonstração').count(), []) ?? 0;
+  const salesCount = useLiveQuery(() => db.sales.count(), []) ?? 0;
+  const productCount = useLiveQuery(() => db.products.count(), []) ?? 0;
+  const [all, setAll] = useState(false);
+  const [running, setRunning] = useState(false);
+  const run = async () => {
+    const adm = await requestAdmin('Apagar os dados de teste e começar o uso real.');
+    if (!adm) return;
+    const what = all
+      ? 'Serão apagados TODOS os produtos, imagens, clientes, fornecedores, maquininhas, promoções, vendas, caixa, estoque, contas de clientes e auditoria.'
+      : 'Serão apagados os produtos/cliente/fornecedor/maquininha de demonstração e TODAS as vendas, caixa, movimentações de estoque, contas de clientes e auditoria. Os produtos que você cadastrou ficam, com estoque zerado.';
+    const r = await confirm({ title: 'Começar a usar', message: `${what} Ficam: dados da loja, operadores, formas de pagamento e a senha da proprietária. Não dá para desfazer (só restaurando um backup). Digite COMEÇAR para confirmar.`, requireReason: true, reasonLabel: 'Digite COMEÇAR', danger: true, confirmLabel: 'Apagar dados de teste' });
+    if (!r) return;
+    if (r.reason.trim().toUpperCase() !== 'COMEÇAR' && r.reason.trim().toUpperCase() !== 'COMECAR') return toast('info', 'Confirmação incorreta. Nada foi apagado.');
+    setRunning(true);
+    try {
+      const res = await startFresh(operator!.id, { removeAllCatalog: all });
+      toast('success', `Pronto para uso real: ${res.removedSales} venda(s) de teste e ${res.removedProducts} produto(s) apagados${res.keptProducts ? `; ${res.keptProducts} produto(s) mantidos com estoque zerado` : ''}.`);
+      setAll(false);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setRunning(false);
+    }
+  };
+  return (
+    <Card title={<span className="row nowrap"><Rocket size={18} /> Começar a usar (apagar dados de teste)</span>} sub={`${productCount} produto(s), sendo ${demoCount} de demonstração · ${salesCount} venda(s) registradas`}>
+      <div className="stack">
+        <p className="small muted">Remove o que foi gerado nos testes e deixa o PDV limpo para o primeiro dia. <b>Mantém</b> os dados da loja, operadores, PINs, formas de pagamento, regras e a senha de autorização da proprietária. O número das vendas recomeça do 1.</p>
+        <Switch checked={all} onChange={setAll} label="Apagar também os produtos, clientes, fornecedores e maquininhas que cadastrei durante o teste" />
+        {!all && <p className="small muted">Produtos cadastrados por você são mantidos, mas com <b>estoque zerado</b>; lance a entrada real em Estoque. Revise as taxas das maquininhas em Configurações → Maquininhas e taxas.</p>}
+        <div className="row">
+          <Button loading={busy} onClick={onBackup}><Download size={16} /> 1. Exportar backup antes</Button>
+          <Button variant="danger" className="solid" loading={running} onClick={run}><Rocket size={16} /> 2. Apagar dados de teste</Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 function Backup() {
   const { operator, toast, fail, confirm, isAdmin, requestAdmin } = useApp();
   const last = useLiveQuery(() => db.meta.get('lastBackupAt'), [])?.value as string | undefined;
@@ -445,6 +488,7 @@ function Backup() {
   };
   return (
     <>
+      {isAdmin && <StartFresh onBackup={doExport} busy={busy} />}
       <div className="grid cols-2">
         <Card title={<span className="row nowrap"><Download size={18} /> Exportar backup</span>} sub={last ? `Último backup: ${fmtDateTime(last)}` : 'Nenhum backup feito ainda'}>
           <div className="stack">
