@@ -84,8 +84,7 @@ function Welcome() {
           </div>
         </div>
         <Alert tone="info" icon={<DatabaseZap size={18} />}>
-          Versão local de validação: os dados ficam somente neste dispositivo/navegador e <b>não</b> são sincronizados com outros aparelhos. Faça backups em Configurações → Backup.
-        </Alert>
+          O PDV grava neste aparelho e funciona sem internet. Para ter os mesmos dados em vários aparelhos, ligue a nuvem depois em Configurações → Integrações; se a loja já está na nuvem, use o botão "Já uso o PDV em outro aparelho" abaixo.</Alert>
         <div className="grid cols-2">
           <Field label="Nome da loja">
             <Input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Minha Loja" autoFocus />
