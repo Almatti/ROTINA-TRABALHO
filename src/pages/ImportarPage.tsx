@@ -29,12 +29,14 @@ export function ImportarPage() {
     if (!f) return;
     setFileName(f.name);
     try {
+      let p: ParsedPurchase;
       if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
-        toast('warn', 'PDF não é lido automaticamente nesta etapa (leitura por OCR pode errar valores e códigos). Use o XML da NF-e, um CSV ou cadastre manualmente.');
-        return;
+        const { parsePortalPdf } = await import('../domain/nfePortalPdf');
+        p = await parsePortalPdf(await f.arrayBuffer());
+      } else {
+        const text = await f.text();
+        p = /\.xml$/i.test(f.name) || text.trimStart().startsWith('<') ? parseNFeXml(text) : parsePurchaseCsv(text);
       }
-      const text = await f.text();
-      const p = /\.xml$/i.test(f.name) || text.trimStart().startsWith('<') ? parseNFeXml(text) : parsePurchaseCsv(text);
       setParsed(p);
       setDup(await alreadyImported(p.accessKey));
       const supplier = p.supplierCnpj ? await db.suppliers.where('cnpj').equals(p.supplierCnpj).first() : undefined;
@@ -77,15 +79,15 @@ export function ImportarPage() {
       <div className="grid cols-3">
         <div className="list-item"><FileCode2 size={20} /><div className="small"><b>XML NF-e</b><br /><span className="muted tiny">Fornecedor, número, chave, itens, NCM, CEST, custos.</span></div></div>
         <div className="list-item"><FileSpreadsheet size={20} /><div className="small"><b>CSV</b><br /><span className="muted tiny">Colunas: codigo; ean; descricao; unidade; quantidade; custo_unitario; ncm; cest</span></div></div>
-        <div className="list-item"><FileText size={20} /><div className="small"><b>PDF</b><br /><span className="muted tiny">Não lido automaticamente nesta etapa – exige revisão humana.</span></div></div>
+        <div className="list-item"><FileText size={20} /><div className="small"><b>PDF da consulta do Portal NF-e</b><br /><span className="muted tiny">“Consulta completa” em nfe.fazenda.gov.br salva como PDF. Lê o texto do arquivo (sem OCR) e confere a soma dos itens. DANFE escaneado não é lido.</span></div></div>
       </div>
 
       {parsed && (
-        <Card title={`Prévia: ${fileName}`} sub={parsed.source === 'xml_nfe' ? `NF-e nº ${parsed.number} série ${parsed.series} · ${parsed.supplierName} (${parsed.supplierCnpj}) · emissão ${parsed.issueDate ? fmtDateTime(parsed.issueDate) : '—'}` : 'Arquivo CSV'} actions={<Badge>{formatBRL(parsed.totalCents)}</Badge>}>
+        <Card title={`Prévia: ${fileName}`} sub={parsed.source !== 'csv' ? `${parsed.source === 'pdf_portal' ? 'PDF da consulta · ' : ''}NF-e nº ${parsed.number} série ${parsed.series} · ${parsed.supplierName} (${parsed.supplierCnpj}) · emissão ${parsed.issueDate ? fmtDateTime(parsed.issueDate) : '—'}` : 'Arquivo CSV'} actions={<Badge>{formatBRL(parsed.totalCents)}</Badge>}>
           <div className="stack">
             {dup && <Alert tone="danger">Esta NF-e (chave {parsed.accessKey}) já foi importada em {fmtDateTime(dup.importedAt)}. A confirmação será bloqueada para não duplicar estoque.</Alert>}
             {parsed.warnings.map((w) => <Alert key={w} tone="warn">{w}</Alert>)}
-            <Alert>Para cada linha escolha: <b>vincular</b> a um produto existente, <b>criar</b> novo produto ou <b>ignorar</b>. Use a conversão quando a nota vier em caixa e o estoque for por unidade (ex.: 1 CX = 12 UN). Dados fiscais da nota entram como “importado de NF-e – pendente de revisão”.</Alert>
+            <Alert>Para cada linha escolha: <b>vincular</b> a um produto existente, <b>criar</b> novo produto ou <b>ignorar</b>. <b>Conversão</b> = unidades que vêm em cada embalagem da nota (ex.: 1 CX = 12 UN); o custo unitário do produto é o custo da embalagem dividido por ela. Quando a nota informa a quantidade por embalagem, a conversão já vem preenchida. Dados fiscais da nota entram como “importado de NF-e – pendente de revisão”.</Alert>
             <div className="table-wrap">
               <table className="table">
                 <thead><tr><th>#</th><th>Item da nota</th><th>Ação</th><th>Produto do sistema</th><th className="num">Qtd. nota</th><th className="num">Conversão</th><th className="num">Entra no estoque</th><th className="num">Custo un. nota</th><th className="num">Custo un. estoque</th></tr></thead>
@@ -95,7 +97,7 @@ export function ImportarPage() {
                       <td className="small">{l.lineNo}</td>
                       <td className="small" style={{ minWidth: 220 }}>
                         <div className="strong">{l.description}</div>
-                        <div className="tiny muted">{[l.supplierCode && `cód. ${l.supplierCode}`, l.barcode && `EAN ${l.barcode}`, l.ncm && `NCM ${l.ncm}`, l.cest && `CEST ${l.cest}`, l.unit].filter(Boolean).join(' · ')}</div>
+                        <div className="tiny muted">{[l.supplierCode && `cód. ${l.supplierCode}`, l.barcode && `EAN ${l.barcode}`, l.barcodeUnit && `EAN unidade ${l.barcodeUnit}`, l.ncm && `NCM ${l.ncm}`, l.cest && `CEST ${l.cest}`, l.unit].filter(Boolean).join(' · ')}</div>
                         {(hints[l.lineNo] ?? []).length > 0 && <div className="tiny" style={{ color: 'var(--warn)' }}>Possível duplicidade: {hints[l.lineNo].map((h) => `${h.label} (${h.reason === 'codigo_barras' ? 'código de barras' : h.reason === 'codigo_fornecedor' ? 'código' : 'descrição'})`).join('; ')}</div>}
                       </td>
                       <td>
@@ -115,7 +117,10 @@ export function ImportarPage() {
                         ) : l.action === 'criar' ? <span className="tiny muted">Novo produto com preço sugerido p/ margem desejada (revisar)</span> : '—'}
                       </td>
                       <td className="num" style={{ width: 100 }}><NumberInput value={l.qty} min={0} onChange={(n) => setLine(i, { qty: n })} style={{ height: 36 }} /></td>
-                      <td className="num" style={{ width: 90 }}><NumberInput value={l.conversion} min={0} onChange={(n) => setLine(i, { conversion: n || 1 })} style={{ height: 36 }} /></td>
+                      <td className="num" style={{ width: 110 }}>
+                        <NumberInput value={l.conversion} min={0} onChange={(n) => setLine(i, { conversion: n || 1 })} style={{ height: 36 }} />
+                        {l.conversionFromDoc ? <div className="tiny muted" title="Quantidade tributável ÷ quantidade comercial, informadas na nota">nota: {l.conversionFromDoc} {l.unitTrib} por {l.unit}</div> : l.conversion === 1 && /^(CX|FD|PCT|PC|DZ|FARDO|PACK|KIT)$/i.test(l.unit) ? <div className="tiny" style={{ color: 'var(--warn)' }}>{l.unit}: informe quantas unidades vêm</div> : null}
+                      </td>
                       <td className="num">{formatQty(+(l.qty * l.conversion).toFixed(3))}</td>
                       <td className="num" style={{ width: 130 }}><MoneyInput value={l.unitCostCents} onChange={(c) => setLine(i, { unitCostCents: c })} /></td>
                       <td className="num">{formatBRL(roundCents(l.unitCostCents / (l.conversion || 1)))}</td>
@@ -157,7 +162,7 @@ export function ImportarPage() {
                 {docs.map((d) => (
                   <tr key={d.id}>
                     <td className="small">{fmtDateTime(d.importedAt)}</td>
-                    <td><Badge>{d.source === 'xml_nfe' ? 'XML NF-e' : d.source.toUpperCase()}</Badge></td>
+                    <td><Badge>{d.source === 'xml_nfe' ? 'XML NF-e' : d.source === 'pdf_portal' ? 'PDF Portal NF-e' : d.source.toUpperCase()}</Badge></td>
                     <td className="small">{d.supplierName || '—'}</td>
                     <td className="small">{d.number ? `${d.number}/${d.series}` : d.fileName}</td>
                     <td className="num">{d.lines.filter((l) => l.action !== 'ignorar').length}</td>

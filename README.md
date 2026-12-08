@@ -49,7 +49,7 @@ Atualizações publicadas chegam sozinhas na próxima vez que o app abrir com in
 | **Produtos** | <ul><li>Produto com variações: cada SKU tem códigos, imagem, custo, preço, estoque e dados fiscais próprios.</li><li>Foto local, reduzida para 800 px.</li><li>Imagem da web: buscar no Google Imagens e colar/arrastar, ou baixar pelo link (função `api/imagem.js` na Vercel, só imagens públicas, até 5 MB, sem acesso a endereços internos).</li><li>Histórico de preço.</li></ul> |
 | **Estoque** | <ul><li>Saldos com alertas: abaixo do mínimo, zerado e negativo.</li><li>Movimentações manuais com motivo.</li><li>Inventário com contagem, divergências e aplicação.</li></ul> |
 | **Precificação** | <ul><li>Margem, markup e preço sugerido para a margem mínima (30%) e a desejada (40%).</li><li>Simulação e aplicação com motivo.</li></ul> |
-| **Importar notas** | <ul><li>NF-e (XML) e CSV.</li><li>Prévia, vínculo com produtos, conversão de embalagem e bloqueio de nota repetida.</li><li>O estoque só entra após confirmação.</li><li>PDF não é importado automaticamente.</li></ul> |
+| **Importar notas** | <ul><li>NF-e (XML), PDF da consulta completa do Portal da NF-e e CSV.</li><li>Prévia, vínculo com produtos, conversão de embalagem e bloqueio de nota repetida.</li><li>O estoque só entra após confirmação.</li><li>A conversão da embalagem vem da própria nota (ex.: 1 CX = 9 unidades) e o custo do produto é por unidade.</li></ul> |
 | **Relatórios** | <ul><li>Visão geral, produtos, recorrência por SKU, taxas e recebíveis, caixa, fiado e estoque.</li><li>Exportação CSV e impressão/PDF.</li><li>As definições das métricas aparecem na própria tela.</li></ul> |
 | **Configurações** | Loja e regras, operadores, formas de pagamento, maquininhas e tabelas de taxas com vigência, atalhos, levantamento fiscal (sem segredos), backup e integrações. |
 
@@ -189,7 +189,7 @@ Configurações → Backup:
 - Os dados ficam em um único navegador e dispositivo, sem sincronização. Limpar os dados do navegador apaga o PDV.
 - A identificação de operador é local: nome + PIN, com hash SHA-256. Não é autenticação forte.
 - **NFC-e não implementada.** A arquitetura está preparada (`src/integrations/fiscal.ts`), mas a emissão fica desativada no código: o tipo `nfceEnabled: false` é literal.
-- A importação de PDF não é automática: use o XML da NF-e ou CSV.
+- PDF: só a **consulta completa do Portal da NF-e** (www.nfe.fazenda.gov.br) salva como PDF pelo navegador. O sistema lê o texto digital do arquivo, sem OCR, e confere a soma dos itens com o "Valor Total dos Produtos". DANFE de fornecedor e nota escaneada não são lidos; para eles, use o XML.
 - Os dados fiscais dos produtos começam como **pendentes de revisão**.
   - Os que vêm da NF-e de compra são marcados com origem “nf-e de compra”.
   - O sistema não classifica tributação pelo nome do produto.

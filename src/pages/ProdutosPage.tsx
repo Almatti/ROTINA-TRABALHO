@@ -180,6 +180,7 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
   // undefined = fechado; null = foto do produto; número = foto da variação
   const [webFor, setWebFor] = useState<number | null | undefined>(undefined);
   const [pullFiscal, setPullFiscal] = useState(false);
+  const [packDiv, setPackDiv] = useState<number | null>(null); // dividir custo da embalagem
 
   useEffect(() => {
     if (product) return;
@@ -389,13 +390,31 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
                         <Input value={s.barcodes.join(', ')} onChange={(e) => setSku(openSku, { barcodes: e.target.value.split(/[,;\s]+/).filter(Boolean) })} />
                       </div>
                     </Field>
-                    <Field label="Custo unitário">
+                    <Field
+                      label="Custo unitário"
+                      hint={
+                        packDiv == null ? (
+                          <button type="button" className="link" onClick={() => setPackDiv(s.packQty > 1 ? s.packQty : 12)}>Custo está pela caixa/fardo? Dividir pelas unidades</button>
+                        ) : undefined
+                      }
+                    >
                       <MoneyInput value={s.costCents} onChange={(c) => setSku(openSku, { costCents: c })} />
                     </Field>
                     <Field label="Preço de venda" hint={pr && pr.marginBp != null ? `Margem ${formatBp(pr.marginBp)} · markup ${pr.markupBp != null ? formatBp(pr.markupBp) : '—'}` : undefined}>
                       <MoneyInput value={s.priceCents} onChange={(c) => setSku(openSku, { priceCents: c })} />
                     </Field>
                   </div>
+                  {packDiv != null && (
+                    <div className="row card flat" style={{ padding: 10 }}>
+                      <span className="small">Custo da embalagem {formatBRL(s.costCents)} ÷</span>
+                      <div style={{ width: 90 }}>
+                        <NumberInput value={packDiv} min={1} decimals={0} onChange={(n) => setPackDiv(n)} aria-label="Unidades na embalagem" />
+                      </div>
+                      <span className="small">unidades = <b>{formatBRL(packDiv > 0 ? Math.round(s.costCents / packDiv) : s.costCents)}</b> por unidade</span>
+                      <Button size="sm" variant="primary" disabled={!(packDiv > 1)} onClick={() => { setSku(openSku, { costCents: Math.round(s.costCents / packDiv) }); setPackDiv(null); toast('info', 'Custo dividido. Salve o produto para gravar (fica no histórico de preço).'); }}>Aplicar</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setPackDiv(null)}>Cancelar</Button>
+                    </div>
+                  )}
                   {pr && s.costCents > 0 && (
                     <div className="row">
                       {pr.belowMin && <Badge tone="danger">Abaixo da margem mínima ({formatBp(settings.minMarginBp)})</Badge>}

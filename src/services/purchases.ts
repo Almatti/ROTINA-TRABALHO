@@ -28,7 +28,7 @@ export async function suggestMatches(line: PurchaseLine, supplierId: string): Pr
     const p = s ? await db.products.get(s.productId) : undefined;
     if (s && p) hints.push({ skuId, label: p.name + (s.variantName ? ` – ${s.variantName}` : ''), reason });
   };
-  if (line.barcode) for (const s of await db.skus.where('barcodes').equals(line.barcode).toArray()) await add(s.id, 'codigo_barras');
+  for (const code of [line.barcodeUnit, line.barcode]) if (code) for (const s of await db.skus.where('barcodes').equals(code).toArray()) await add(s.id, 'codigo_barras');
   if (line.supplierCode) for (const s of await db.skus.where('internalCode').equals(line.supplierCode).toArray()) await add(s.id, 'codigo_fornecedor');
   const words = line.description.toLowerCase().split(/\s+/).filter((w) => w.length > 3).slice(0, 3);
   if (words.length) {
@@ -83,11 +83,16 @@ export async function confirmPurchase(operatorId: string, parsed: ParsedPurchase
         review: 'pendente' as const,
         observacoes: l.cstCsosn ? `CST/CSOSN no documento do fornecedor: ${l.cstCsosn} (refere-se à operação do fornecedor; revisar para a venda).` : '',
       };
+      // Com caixa (conversão > 1), o código de barras do produto é o da UNIDADE: o da caixa venderia
+      // uma unidade ao bipar a caixa.
+      const skuBarcode = l.conversion > 1 ? (l.barcodeUnit ?? (l.conversionFromDoc ? '' : l.barcode)) : l.barcode;
       if (l.action === 'criar') {
-        const p = { ...newProduct(), name: l.description, unit: l.unit || 'UN', supplierId, notes: `Criado a partir de ${ref}` };
-        const s = { ...newSku(p.id), internalCode: l.supplierCode ? `F-${l.supplierCode}` : '', barcodes: l.barcode ? [l.barcode] : [], costCents: unitCost, priceCents: Math.ceil(unitCost / (1 - defaultMarginBp / 10000)), unit: l.unit || 'UN', fiscal: fiscalFromDoc };
+        const stockUnit = l.conversion > 1 ? 'UN' : l.unit || 'UN';
+        const packNote = l.conversion > 1 ? ` · compra em ${l.unit} com ${l.conversion}${l.barcode && l.barcode !== skuBarcode ? ` (EAN da embalagem ${l.barcode})` : ''}` : '';
+        const p = { ...newProduct(), name: l.description, unit: stockUnit, supplierId, notes: `Criado a partir de ${ref}${packNote}` };
+        const s = { ...newSku(p.id), internalCode: l.supplierCode ? `F-${l.supplierCode}` : '', barcodes: skuBarcode ? [skuBarcode] : [], costCents: unitCost, priceCents: Math.ceil(unitCost / (1 - defaultMarginBp / 10000)), unit: stockUnit, fiscal: fiscalFromDoc };
         if (s.internalCode && (await db.skus.where('internalCode').equals(s.internalCode).count())) s.internalCode = '';
-        if (l.barcode && (await db.skus.where('barcodes').equals(l.barcode).count())) s.barcodes = [];
+        if (skuBarcode && (await db.skus.where('barcodes').equals(skuBarcode).count())) s.barcodes = [];
         await db.products.add(p);
         await db.skus.add(s);
         await db.priceHistory.add({ id: uid(), skuId: s.id, at: now, operatorId, oldCostCents: 0, newCostCents: unitCost, oldPriceCents: 0, newPriceCents: s.priceCents, reason: `Cadastro via importação (${ref}) – preço sugerido p/ margem desejada, revisar` });
@@ -105,8 +110,8 @@ export async function confirmPurchase(operatorId: string, parsed: ParsedPurchase
         } else if (!s.fiscal.ncm && l.ncm) {
           await db.skus.update(s.id, { fiscal: { ...fiscalFromDoc, cfopVenda: s.fiscal.cfopVenda, cstCsosn: s.fiscal.cstCsosn } });
         }
-        if (l.barcode && !s.barcodes.includes(l.barcode) && !(await db.skus.where('barcodes').equals(l.barcode).count())) {
-          await db.skus.update(s.id, { barcodes: [...s.barcodes, l.barcode] });
+        if (skuBarcode && !s.barcodes.includes(skuBarcode) && !(await db.skus.where('barcodes').equals(skuBarcode).count())) {
+          await db.skus.update(s.id, { barcodes: [...s.barcodes, skuBarcode] });
         }
       }
       await applyStock({ skuId, type: 'entrada', qty: stockQty, reason: `Entrada ${ref} – linha ${l.lineNo}`, refType: 'compra', refId: docId, operatorId, unitCostCents: unitCost, at: now });

@@ -1,12 +1,13 @@
 // Leitura de documentos de compra.
 // 1) XML de NF-e (modelo 55) – leitura estruturada dos campos padrão do leiaute.
 // 2) CSV – colunas: codigo;ean;descricao;unidade;quantidade;custo_unitario[;ncm;cest;cfop]
-// PDF não é lido automaticamente nesta etapa (OCR erraria valores/códigos); use XML/CSV ou digitação.
+// 3) PDF da "consulta completa" do Portal da NF-e (texto digital, sem OCR) – ver nfePortalPdf.ts.
+// PDF escaneado/DANFE de fornecedor não é lido (OCR erraria valores/códigos).
 import type { PurchaseLine } from './types';
 import { parseBRL, roundCents } from './money';
 
 export interface ParsedPurchase {
-  source: 'xml_nfe' | 'csv';
+  source: 'xml_nfe' | 'pdf_portal' | 'csv';
   accessKey: string;
   number: string;
   series: string;
@@ -31,6 +32,30 @@ const cleanEan = (s: string): string => {
   return !v || /^SEM GTIN$/i.test(v) ? '' : v.replace(/\D/g, '');
 };
 
+/**
+ * Quantas unidades de estoque vêm em cada unidade comercial da nota, quando a própria nota informa
+ * (ex.: 1 CX comercial = 9 GR tributáveis → 9). Só sugere se a unidade tributável for diferente e a
+ * divisão der um número inteiro maior que 1.
+ */
+export function conversionFromDoc(unit: string, qty: number, unitTrib: string, qtyTrib: number): number {
+  if (!(qty > 0 && qtyTrib > 0) || !unitTrib || unitTrib.toUpperCase() === (unit || '').toUpperCase()) return 1;
+  const r = qtyTrib / qty;
+  return r > 1 && Math.abs(r - Math.round(r)) < 0.001 ? Math.round(r) : 1;
+}
+
+/** Completa a linha com a conversão da nota e escolhe o código de barras da UNIDADE quando houver caixa. */
+export function withPackInfo(l: PurchaseLine, eanCom: string, eanTrib: string, unitTrib: string, qtyTrib: number): PurchaseLine {
+  const conv = conversionFromDoc(l.unit, l.qty, unitTrib, qtyTrib);
+  return {
+    ...l,
+    unitTrib: unitTrib.toUpperCase(),
+    qtyTrib,
+    conversion: conv,
+    conversionFromDoc: conv > 1 ? conv : undefined,
+    barcodeUnit: conv > 1 && eanTrib && eanTrib !== eanCom ? eanTrib : undefined,
+  };
+}
+
 export function parseNFeXml(xml: string): ParsedPurchase {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('Arquivo XML inválido ou corrompido.');
@@ -53,7 +78,9 @@ export function parseNFeXml(xml: string): ParsedPurchase {
     const icmsGroup = icms?.firstElementChild ?? null;
     const qty = Number(txt(prod, 'qCom') || '0');
     const unitCost = decToCents(txt(prod, 'vUnCom'));
-    return {
+    const eanCom = cleanEan(txt(prod, 'cEAN'));
+    const eanTrib = cleanEan(txt(prod, 'cEANTrib'));
+    return withPackInfo({
       lineNo: Number(det.getAttribute('nItem') || idx + 1),
       supplierCode: txt(prod, 'cProd'),
       barcode: cleanEan(txt(prod, 'cEAN')) || cleanEan(txt(prod, 'cEANTrib')),
@@ -70,7 +97,7 @@ export function parseNFeXml(xml: string): ParsedPurchase {
       conversion: 1,
       action: 'criar',
       skuId: '',
-    };
+    }, eanCom, eanTrib, txt(prod, 'uTrib'), Number(txt(prod, 'qTrib') || '0'));
   });
   if (!lines.length) throw new Error('Nenhum item (det) encontrado no XML.');
   return {

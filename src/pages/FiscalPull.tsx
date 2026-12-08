@@ -49,7 +49,8 @@ function XmlLoader({ onLoaded }: { onLoaded: (s: DocSource[]) => void }) {
     const out: DocSource[] = [];
     for (const f of Array.from(files)) {
       try {
-        const parsed = parseNFeXml(await f.text());
+        const isPdf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+        const parsed = isPdf ? await (await import('../domain/nfePortalPdf')).parsePortalPdf(await f.arrayBuffer()) : parseNFeXml(await f.text());
         out.push(await sourceFromParsed(parsed, f.name));
       } catch (e) {
         toast('error', `${f.name}: ${(e as Error).message}`);
@@ -63,9 +64,9 @@ function XmlLoader({ onLoaded }: { onLoaded: (s: DocSource[]) => void }) {
   };
   return (
     <>
-      <input ref={ref} type="file" accept=".xml,text/xml,application/xml" multiple hidden onChange={(e) => read(e.target.files)} />
+      <input ref={ref} type="file" accept=".xml,.pdf,text/xml,application/xml,application/pdf" multiple hidden onChange={(e) => read(e.target.files)} />
       <Button size="sm" variant="soft" onClick={() => ref.current?.click()}>
-        <FileUp size={14} /> Ler XML de NF-e de compra
+        <FileUp size={14} /> Ler NF-e de compra (XML ou PDF do Portal)
       </Button>
     </>
   );

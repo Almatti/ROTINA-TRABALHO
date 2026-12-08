@@ -544,3 +544,14 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   transition: border-color .2s var(--ease), background .2s var(--ease);
 }
 .drop-zone.over { border-color: var(--primary); background: var(--chip); }
+
+/* Botão com aparência de link (ações pequenas dentro de dicas de campo). */
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--primary, #2563eb);
+  cursor: pointer;
+  text-decoration: underline;
+}

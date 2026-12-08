@@ -535,13 +535,19 @@ export interface PurchaseLine {
   unitCostCents: number;
   totalCents: number;
   conversion: number; // unidades de estoque por unidade da nota
+  /** Da nota: unidade/quantidade tributável e GTIN da unidade (ex.: 1 CX comercial = 9 GR tributáveis). */
+  unitTrib?: string;
+  qtyTrib?: number;
+  barcodeUnit?: string;
+  /** Conversão sugerida pela própria nota (quantidade tributável ÷ quantidade comercial). */
+  conversionFromDoc?: number;
   action: PurchaseLineAction;
   skuId: ID | '';
 }
 
 export interface PurchaseDoc {
   id: ID;
-  source: 'xml_nfe' | 'csv' | 'manual';
+  source: 'xml_nfe' | 'pdf_portal' | 'csv' | 'manual';
   accessKey: string; // chave de 44 dígitos (NF-e)
   number: string;
   series: string;

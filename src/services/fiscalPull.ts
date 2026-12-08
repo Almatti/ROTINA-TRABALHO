@@ -70,11 +70,11 @@ function describe(number: string, series: string, accessKey: string, supplierNam
   };
 }
 
-/** Notas XML já importadas no sistema (CSV não traz origem/CST e não é documento fiscal). */
+/** Notas já importadas por XML ou PDF da consulta do Portal (CSV não traz origem/CST e não é documento fiscal). */
 export async function savedDocSources(): Promise<DocSource[]> {
   const docs: PurchaseDoc[] = await db.purchases.toArray();
   return docs
-    .filter((d) => d.source === 'xml_nfe')
+    .filter((d) => d.source === 'xml_nfe' || d.source === 'pdf_portal')
     .map((d) => {
       const date = d.issueDate || d.importedAt;
       return { key: `doc:${d.id}`, ...describe(d.number, d.series, d.accessKey, d.supplierName, date), supplierId: d.supplierId, supplierName: d.supplierName, date, saved: true, lines: d.lines };
@@ -127,7 +127,7 @@ export function matchSku(sku: Pick<Sku, 'id' | 'barcodes' | 'internalCode'>, pro
       if (!onlyDigits(l.ncm)) continue;
       let reason: MatchReason | null = null;
       if (l.skuId && l.skuId === sku.id) reason = 'vinculo';
-      else if (l.barcode && codes.has(onlyDigits(l.barcode))) reason = 'codigo_barras';
+      else if ((l.barcode && codes.has(onlyDigits(l.barcode))) || (l.barcodeUnit && codes.has(onlyDigits(l.barcodeUnit)))) reason = 'codigo_barras';
       else if (l.supplierCode && internal && (internal === `F-${l.supplierCode}` || internal === l.supplierCode)) {
         // Código do fornecedor só vale para o mesmo fornecedor (códigos se repetem entre fornecedores).
         const sameSupplier = !productSupplierId || !src.supplierId || productSupplierId === src.supplierId;
