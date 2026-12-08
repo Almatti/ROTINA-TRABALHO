@@ -55,6 +55,8 @@ export function defaultSettings(): StoreSettings {
       contadorNome: '',
       contadorContato: '',
       observacoes: '',
+      cfopVendaPadrao: '',
+      cstCsosnPadrao: '',
     },
     updatedAt: nowISO(),
   };

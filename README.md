@@ -117,6 +117,19 @@ Os atalhos podem ser alterados em Configurações → Atalhos.
 - Nada é apagado fisicamente: cancelamentos e devoluções criam movimentos vinculados.
 - As regras puras, sem banco, ficam em `src/domain/*`: dinheiro, preço, taxas, caixa, carrinho e divisão, relatórios e importadores.
 
+## Dados fiscais: puxar das notas de compra
+
+Use **Produtos → Puxar dados fiscais** (todas as variações da loja, em lote) ou, no editor de um produto, **aba Fiscal → Puxar dados fiscais** (todas as variações daquele produto).
+
+- A fonte é o **XML da NF-e de compra**: as notas já importadas em *Importar* e as que você carregar ali só para consulta (nada entra no estoque).
+- A variação é ligada ao item da nota **apenas** por vínculo feito na importação, mesmo código de barras (GTIN) ou mesmo código do fornecedor (do mesmo fornecedor). **Nunca pelo nome.** No editor, você também pode escolher manualmente o item da nota.
+- O que vem da nota: **NCM, CEST e origem**. O CFOP e o CST/CSOSN da nota são da operação do fornecedor e ficam apenas como referência ou observação.
+- **CFOP da venda** e **CST/CSOSN** vêm dos padrões que você define com o contador em *Configurações → Fiscal*. Eles só preenchem campos vazios.
+- Quando notas diferentes trazem dados diferentes para a mesma variação, a tela marca "notas divergentes" e registra as duas nas observações.
+- Tudo o que for puxado fica **pendente de revisão**. Variações que já têm NCM não são alteradas pelo lote.
+- **Copiar para as outras variações** (aba Fiscal): replica os dados fiscais de uma variação nas demais, também como pendentes.
+- Não há consulta online por código de barras: os serviços que oferecem isso exigem conta e chave de acesso, que não foram configuradas.
+
 ## Exclusões (somente administrador)
 
 Toda exclusão pede o PIN do administrador e um motivo. O motivo fica registrado na auditoria. Cada exclusão também remove o que depende do registro, para caixa, estoque e contas continuarem batendo.

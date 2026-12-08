@@ -55,6 +55,9 @@ export interface StoreSettings {
     contadorNome: string;
     contadorContato: string;
     observacoes: string;
+    /** Padrões definidos com o contador; só preenchem campos vazios ao puxar dados fiscais. */
+    cfopVendaPadrao?: string;
+    cstCsosnPadrao?: string;
   };
   updatedAt: ISODateTime;
 }

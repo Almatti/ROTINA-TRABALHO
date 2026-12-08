@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useDelete } from '../app/useDelete';
 import { deleteProduct } from '../services/deletions';
-import { Barcode, Copy, Globe, ImagePlus, Layers, Plus, Power, Search, ShieldAlert, Trash2, Upload } from 'lucide-react';
+import { Barcode, Copy, FileText, Globe, ImagePlus, Layers, Plus, Power, Search, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { db } from '../data/db';
 import type { FiscalData, Product, Sku } from '../domain/types';
 import { formatBRL, formatBp, formatQty } from '../domain/money';
@@ -15,6 +15,7 @@ import { searchCatalog, useCatalog, useLookups } from '../app/hooks';
 import { newProduct, newSku, prepareImage, saveCategory, saveProduct, saveSupplier, setProductActive, storeImage } from '../services/products';
 import { manualStockMovement } from '../services/stock';
 import { WebImageModal } from './WebImageModal';
+import { BulkFiscalPullModal, ProductFiscalPullModal } from './FiscalPull';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, NumberInput, Select, Switch, Tabs, Thumb } from '../ui/kit';
 
 export function ProdutosPage() {
@@ -25,6 +26,7 @@ export function ProdutosPage() {
   const [cat, setCat] = useState('');
   const [status, setStatus] = useState<'ativos' | 'inativos' | 'todos'>('ativos');
   const [editing, setEditing] = useState<{ productId?: string; code?: string } | null>(null);
+  const [bulkFiscal, setBulkFiscal] = useState(false);
 
   useEffect(() => {
     if (routeParam.startsWith('novo:')) {
@@ -58,6 +60,9 @@ export function ProdutosPage() {
             ))}
           </Select>
           <Tabs value={status} onChange={setStatus} items={[{ value: 'ativos', label: 'Ativos' }, { value: 'inativos', label: 'Inativos' }, { value: 'todos', label: 'Todos' }]} />
+          <Button onClick={() => setBulkFiscal(true)} title="Preenche NCM, CEST e origem a partir das NF-e de compra">
+            <FileText size={16} /> Puxar dados fiscais
+          </Button>
           <Button variant="primary" onClick={() => setEditing({})}>
             <Plus size={16} /> Novo produto
           </Button>
@@ -142,6 +147,7 @@ export function ProdutosPage() {
           </div>
         )}
       </Card>
+      {bulkFiscal && <BulkFiscalPullModal onClose={() => setBulkFiscal(false)} />}
       {editing && <ProductEditor productId={editing.productId} initialCode={editing.code} onClose={() => setEditing(null)} />}
     </>
   );
@@ -173,6 +179,7 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
   const fileRef = useRef<HTMLInputElement>(null);
   // undefined = fechado; null = foto do produto; número = foto da variação
   const [webFor, setWebFor] = useState<number | null | undefined>(undefined);
+  const [pullFiscal, setPullFiscal] = useState(false);
 
   useEffect(() => {
     if (product) return;
@@ -438,12 +445,48 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
                   )}
                 </>
               )}
-              {tab === 'fiscal' && <FiscalForm f={s.fiscal} onChange={(patch) => setFiscal(openSku, patch)} reviewer={operator?.name ?? ''} />}
+              {tab === 'fiscal' && (
+                <>
+                  <div className="row">
+                    <Button size="sm" variant="soft" onClick={() => setPullFiscal(true)}>
+                      <FileText size={14} /> Puxar dados fiscais{skus.length > 1 ? ' (todas as variações)' : ''}
+                    </Button>
+                    {skus.length > 1 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={async () => {
+                          if (!(await confirm({ title: 'Copiar dados fiscais', message: `Copiar NCM, CEST, origem, CFOP e CST/CSOSN de "${s.variantName || 'esta variação'}" para as outras ${skus.length - 1} variação(ões)? Elas ficam pendentes de revisão.` }))) return;
+                          const src = s.fiscal;
+                          setSkus(skus.map((x, i) => (i === openSku ? x : { ...x, fiscal: { ...x.fiscal, ncm: src.ncm, cest: src.cest, origem: src.origem, cfopVenda: src.cfopVenda, cstCsosn: src.cstCsosn, cfopCompraRef: src.cfopCompraRef, source: src.source, sourceRef: src.sourceRef ? `${src.sourceRef} (copiado de ${s.variantName || 'outra variação'})` : '', updatedAt: new Date().toISOString(), review: 'pendente', reviewedBy: '' } })));
+                          toast('success', 'Copiado. Salve o produto para gravar.');
+                        }}
+                      >
+                        <Copy size={14} /> Copiar para as outras variações
+                      </Button>
+                    )}
+                  </div>
+                  <FiscalForm f={s.fiscal} onChange={(patch) => setFiscal(openSku, patch)} reviewer={operator?.name ?? ''} />
+                </>
+              )}
               {tab === 'historico' && <PriceHistoryList skuId={s.id} />}
             </div>
           )}
         </div>
       </div>
+      {pullFiscal && (
+        <ProductFiscalPullModal
+          productName={product.name}
+          supplierId={product.supplierId}
+          skus={skus}
+          onClose={() => setPullFiscal(false)}
+          onApply={(by) => {
+            setSkus(skus.map((x) => (by[x.id] ? { ...x, fiscal: by[x.id] } : x)));
+            setPullFiscal(false);
+            toast('success', `Dados fiscais preenchidos em ${Object.keys(by).length} variação(ões). Confira e salve o produto.`);
+          }}
+        />
+      )}
       {webFor !== undefined && (
         <WebImageModal
           query={[product.name, product.brand, webFor != null ? skus[webFor]?.variantName : ''].filter(Boolean).join(' ')}
@@ -479,7 +522,7 @@ function FiscalForm({ f, onChange, reviewer }: { f: FiscalData; onChange: (p: Pa
   return (
     <div className="stack">
       <Alert tone="warn">
-        Dados fiscais devem ser conferidos pelo contador. O sistema <b>não</b> sugere classificação pelo nome do produto e não há consulta oficial automática configurada. Informação importada de NF-e de compra reflete a operação do fornecedor.
+        Dados fiscais devem ser conferidos pelo contador. O sistema <b>não</b> sugere classificação pelo nome do produto e não há consulta oficial automática configurada. Use “Puxar dados fiscais” para trazer NCM, CEST e origem das NF-e de compra; isso reflete a operação do fornecedor e precisa de revisão.
       </Alert>
       <div className="row">
         <Badge tone="neutral">Origem: {SOURCE_LABEL[f.source]}</Badge>

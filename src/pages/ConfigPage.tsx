@@ -417,6 +417,12 @@ function Fiscal() {
             <Field label="Contador(a)"><Input value={fx.contadorNome} onChange={(e) => set({ contadorNome: e.target.value })} /></Field>
             <Field label="Contato"><Input value={fx.contadorContato} onChange={(e) => set({ contadorContato: e.target.value })} /></Field>
           </div>
+          <strong className="small">Padrões para a venda (definidos com o contador)</strong>
+          <div className="grid cols-2">
+            <Field label="CFOP da venda padrão"><Input value={fx.cfopVendaPadrao ?? ''} inputMode="numeric" onChange={(e) => set({ cfopVendaPadrao: e.target.value.replace(/\D/g, '').slice(0, 4) })} /></Field>
+            <Field label="CST / CSOSN padrão"><Input value={fx.cstCsosnPadrao ?? ''} onChange={(e) => set({ cstCsosnPadrao: e.target.value.trim().slice(0, 4) })} /></Field>
+          </div>
+          <p className="tiny muted">Usados só ao “Puxar dados fiscais”, e apenas em campos vazios. Produtos com regra diferente (ex.: substituição tributária) devem ser ajustados um a um. Tudo fica pendente de revisão.</p>
           <Field label="Observações (contingência, regras por produto…)"><textarea className="input" value={fx.observacoes} onChange={(e) => set({ observacoes: e.target.value })} /></Field>
           <Button variant="primary" onClick={() => save({ fiscal: f.fiscal })} disabled={!isAdmin}>Salvar</Button>
         </div>
