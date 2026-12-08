@@ -1,7 +1,9 @@
 // Estoque: saldos por SKU, movimentações, ajustes com motivo e inventário com divergências.
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle, ArrowDownUp, ClipboardCheck, ClipboardList, Download, Search } from 'lucide-react';
+import { AlertTriangle, ArrowDownUp, ClipboardCheck, ClipboardList, Download, Search, Trash2 } from 'lucide-react';
+import { useDelete } from '../app/useDelete';
+import { deleteStockMovement, zeroStock } from '../services/deletions';
 import { db } from '../data/db';
 import type { InventoryCount, StockMovementType } from '../domain/types';
 import { formatBRL, formatQty, roundCents } from '../domain/money';
@@ -35,6 +37,8 @@ function status(e: CatalogEntry): Filter {
 
 function Saldos() {
   const { list } = useCatalog();
+  const { isAdmin } = useApp();
+  const del = useDelete();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('todos');
   const [mv, setMv] = useState<CatalogEntry | null>(null);
@@ -97,9 +101,14 @@ function Saldos() {
                       </td>
                       <td className="num hide-mobile">{formatBRL(e.sku.costCents)}</td>
                       <td>
-                        <Button size="sm" onClick={() => setMv(e)}>
-                          <ArrowDownUp size={14} /> Movimentar
-                        </Button>
+                        <div className="row nowrap" style={{ gap: 6 }}>
+                          <Button size="sm" onClick={() => setMv(e)}>
+                            <ArrowDownUp size={14} /> Movimentar
+                          </Button>
+                          {isAdmin && e.sku.stockQty !== 0 && (
+                            <Button size="sm" variant="ghost" onClick={() => del({ title: 'Zerar estoque', message: `O saldo de ${e.label} (${formatQty(e.sku.stockQty)}) vai para zero com uma movimentação de correção (o histórico fica).`, run: (op, reason) => zeroStock(op, e.sku.id, reason), done: 'Estoque zerado.' })}>Zerar</Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -165,15 +174,18 @@ function MovementModal({ entry, onClose }: { entry: CatalogEntry; onClose: () =>
   );
 }
 
+const MANUAL_TYPES = new Set(['entrada', 'ajuste', 'perda', 'avaria', 'consumo', 'correcao', 'inventario']);
+
 function Movimentos() {
-  const { operators } = useApp();
+  const { operators, isAdmin } = useApp();
+  const del = useDelete();
   const { bySku } = useCatalog();
   const [type, setType] = useState('');
   const [q, setQ] = useState('');
   const rows = useLiveQuery(() => db.stockMovements.orderBy('at').reverse().limit(1500).toArray(), []) ?? [];
   const filtered = rows.filter((m) => (!type || m.type === type) && (!q || (bySku.get(m.skuId)?.search ?? '').includes(q.toLowerCase())));
   return (
-    <Card title="Movimentações de estoque" sub="Nada é apagado: cancelamentos e devoluções geram movimentos vinculados ao original.">
+    <Card title="Movimentações de estoque" sub="Movimentações manuais (entrada, perda, ajuste…) podem ser excluídas pelo administrador; as de venda e conta saem excluindo a venda ou o lançamento de origem.">
       <div className="row" style={{ marginBottom: 14 }}>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filtrar por produto" style={{ maxWidth: 300 }} />
         <Select value={type} onChange={setType} style={{ width: 220 }}>
@@ -184,7 +196,7 @@ function Movimentos() {
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Data/hora</th><th>Produto</th><th>Tipo</th><th className="num">Qtd.</th><th className="num">Saldo após</th><th>Motivo / referência</th><th>Operador</th></tr></thead>
+          <thead><tr><th>Data/hora</th><th>Produto</th><th>Tipo</th><th className="num">Qtd.</th><th className="num">Saldo após</th><th>Motivo / referência</th><th>Operador</th><th></th></tr></thead>
           <tbody>
             {filtered.slice(0, 400).map((m) => (
               <tr key={m.id}>
@@ -195,6 +207,9 @@ function Movimentos() {
                 <td className="num">{m.balanceAfter < 0 ? <Badge tone="danger">{formatQty(m.balanceAfter)}</Badge> : formatQty(m.balanceAfter)}</td>
                 <td className="small">{m.reason}</td>
                 <td className="small">{operators.find((o) => o.id === m.operatorId)?.name ?? '—'}</td>
+                <td>{isAdmin && MANUAL_TYPES.has(m.type) && m.refType !== 'venda' && m.refType !== 'fiado' && (
+                  <Button size="sm" variant="ghost" icon aria-label="Excluir movimentação" onClick={() => del({ title: 'Excluir movimentação', message: `A movimentação de ${m.qty > 0 ? '+' : ''}${formatQty(m.qty)} (${STOCK_TYPE_LABEL[m.type]}) será apagada e o saldo recalculado.`, run: (op, reason) => deleteStockMovement(op, m.id, reason), done: 'Movimentação excluída.' })}><Trash2 size={15} /></Button>
+                )}</td>
               </tr>
             ))}
           </tbody>

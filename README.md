@@ -117,6 +117,26 @@ Os atalhos podem ser alterados em Configurações → Atalhos.
 - Nada é apagado fisicamente: cancelamentos e devoluções criam movimentos vinculados.
 - As regras puras, sem banco, ficam em `src/domain/*`: dinheiro, preço, taxas, caixa, carrinho e divisão, relatórios e importadores.
 
+## Exclusões (somente administrador)
+
+Toda exclusão pede o PIN do administrador e um motivo. O motivo fica registrado na auditoria. Cada exclusão também remove o que depende do registro, para caixa, estoque e contas continuarem batendo.
+
+- **Venda** (Histórico → abrir venda → Excluir venda):
+  - o estoque volta, os pagamentos saem do caixa e o fiado da venda é apagado;
+  - se a venda veio de uma conta de cliente, os itens voltam a ficar pendentes na conta, e os pagamentos que já existiam continuam valendo;
+  - para devolução real ao cliente, use "Cancelar venda", que mantém o registro.
+- **Produto** (Produtos → editar → Excluir produto): apaga as variações, fotos, histórico de preço e movimentações de estoque. As vendas antigas mantêm o nome do item.
+- **Cliente** (Contas de clientes → cliente → Excluir cliente): apaga junto toda a conta do cliente.
+- **Conta do cliente:**
+  - excluir um lançamento: se for produto, a quantidade volta ao estoque;
+  - excluir um crédito (haver) não usado: se foi pago, o valor sai do caixa;
+  - "Zerar conta": apaga todas as pendências e o haver do cliente.
+  - O fiado de uma venda sai excluindo a venda ou zerando a conta.
+- **Estoque:**
+  - excluir uma movimentação manual (entrada, perda, ajuste…): o saldo é recalculado;
+  - "Zerar": leva o saldo a zero com uma correção, e o histórico fica;
+  - as movimentações de venda e de conta de cliente saem excluindo a venda ou o lançamento de origem.
+
 ## Nuvem (Supabase)
 
 - **Onde fica:** no projeto Supabase **"Almatti's Project"**, numa área própria chamada **`pdv`**. O PDV não lê nem grava nenhuma tabela do sistema de pedidos (`public`), e não há funções do PDV fora de `pdv`.

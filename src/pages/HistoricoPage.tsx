@@ -1,7 +1,9 @@
 // Histórico pesquisável: vendas (com cancelamento e devolução) e trilha de auditoria.
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Ban, Download, Eye, Filter, RotateCcw } from 'lucide-react';
+import { Ban, Download, Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
+import { useDelete } from '../app/useDelete';
+import { deleteSale } from '../services/deletions';
 import { db } from '../data/db';
 import type { Sale } from '../domain/types';
 import { formatBRL, formatBp, formatQty } from '../domain/money';
@@ -159,7 +161,13 @@ function SaleDetail({ saleId, onClose }: { saleId: string; onClose: () => void }
   const audit = useLiveQuery(() => db.audit.where('entityId').equals(saleId).sortBy('at'), [saleId]) ?? [];
   const [ret, setRet] = useState(false);
   const [actual, setActual] = useState<string | null>(null);
+  const del = useDelete();
   if (!sale) return null;
+  const delBtn = (
+    <Button variant="danger" className="solid" onClick={async () => {
+      if (await del({ title: `Excluir a venda nº ${sale.number}`, message: 'A venda some do histórico e dos relatórios: o estoque volta, os pagamentos saem do caixa e o fiado desta venda é apagado. Se ela veio de uma conta de cliente, os itens voltam a ficar pendentes na conta. Para devolução real ao cliente, prefira "Cancelar venda".', run: (op, reason) => deleteSale(op, sale.id, reason), done: `Venda nº ${sale.number} excluída.` })) onClose();
+    }}><Trash2 size={16} /> Excluir venda</Button>
+  );
   const name = (id: string) => operators.find((o) => o.id === id)?.name ?? '—';
   return (
     <Modal title={`Venda nº ${sale.number}`} size="wide" onClose={onClose} footer={
@@ -178,8 +186,9 @@ function SaleDetail({ saleId, onClose }: { saleId: string; onClose: () => void }
               fail(e);
             }
           }}><Ban size={16} /> Cancelar venda</Button>
+          {isAdmin && delBtn}
         </>
-      ) : undefined
+      ) : isAdmin ? delBtn : undefined
     }>
       <div className="stack">
         {sale.status === 'cancelada' && <Alert tone="danger">Cancelada em {fmtDateTime(sale.canceledAt)} por {name(sale.canceledBy)}: {sale.cancelReason}</Alert>}

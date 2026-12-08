@@ -205,6 +205,7 @@ export interface StatementRow {
   haverDelta: number; // efeito em "haver"
   debtAfter: number;
   haverAfter: number;
+  creditId?: string; // movimento de haver (para excluir crédito lançado por engano)
 }
 
 const KIND_LABEL: Record<StatementRow['kind'], string> = {
@@ -238,7 +239,7 @@ export function buildStatement(recs: Receivable[], events: ReceivableEvent[], cr
   for (const c of credits) {
     const kind: StatementRow['kind'] = c.kind === 'credito' ? 'credito' : c.kind === 'uso' ? (c.origin === 'compensacao' ? 'compensacao' : 'uso_haver') : c.kind === 'estorno' ? 'estorno_haver' : 'ajuste';
     const origin = c.origin === 'pagamento_antecipado' ? 'Pagamento antecipado' : c.origin === 'credito_concedido' ? 'Crédito concedido' : c.origin === 'venda' ? 'Venda' : c.origin === 'compensacao' ? 'Compensação' : c.origin === 'estorno' ? 'Estorno/devolução' : 'Ajuste';
-    rows.push({ at: c.at, operatorId: c.operatorId, kind, label: c.notes || KIND_LABEL[kind], origin, debtDelta: 0, haverDelta: c.amountCents });
+    rows.push({ at: c.at, operatorId: c.operatorId, kind, label: c.notes || KIND_LABEL[kind], origin, debtDelta: 0, haverDelta: c.amountCents, creditId: c.id });
   }
   rows.sort((a, b) => a.at.localeCompare(b.at));
   let debt = 0;

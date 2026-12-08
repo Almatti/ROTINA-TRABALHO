@@ -1,6 +1,8 @@
 // Cadastro de produtos e variações (SKUs), com imagem, códigos, custo/preço e dados fiscais.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useDelete } from '../app/useDelete';
+import { deleteProduct } from '../services/deletions';
 import { Barcode, Copy, Globe, ImagePlus, Layers, Plus, Power, Search, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { db } from '../data/db';
 import type { FiscalData, Product, Sku } from '../domain/types';
@@ -152,8 +154,9 @@ interface SkuForm extends Sku {
 }
 
 export function ProductEditor({ productId, initialCode, onClose }: { productId?: string; initialCode?: string; onClose: () => void }) {
-  const { operator, settings, toast, fail, confirm } = useApp();
+  const { operator, settings, toast, fail, confirm, isAdmin } = useApp();
   const { categories, suppliers } = useLookups();
+  const del = useDelete();
   const existing = useLiveQuery(async () => {
     if (!productId) return null;
     const p = await db.products.get(productId);
@@ -233,6 +236,11 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
   return (
     <Modal title={productId ? 'Editar produto' : 'Novo produto'} size="xwide" onClose={onClose} footer={
       <>
+        {productId && isAdmin && (
+          <Button variant="danger" style={{ marginRight: 'auto' }} onClick={async () => {
+            if (await del({ title: 'Excluir produto', message: `"${product.name}" e todas as variações, fotos, histórico de preço e movimentações de estoque serão apagados. As vendas antigas continuam mostrando o nome do item. Se só quer parar de vender, use "Desativar".`, run: (op, reason) => deleteProduct(op, productId, reason), done: 'Produto excluído.' })) onClose();
+          }}><Trash2 size={16} /> Excluir produto</Button>
+        )}
         <Button variant="ghost" onClick={onClose}>Cancelar</Button>
         <Button variant="primary" size="lg" onClick={save} loading={busy}>Salvar produto</Button>
       </>

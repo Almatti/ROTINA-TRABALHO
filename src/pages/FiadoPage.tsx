@@ -13,6 +13,8 @@ import { searchCatalog, useCatalog, useCustomerBalances, useLookups } from '../a
 import { cancelFiado, saveCustomer } from '../services/fiado';
 import { addCredit, buildDraftFromAccount, buildStatement, launchToAccount, receiveAccountItems, STATEMENT_KIND_LABEL } from '../services/accounts';
 import { CURRENT, saveDraft } from '../services/drafts';
+import { useDelete } from '../app/useDelete';
+import { clearCustomerAccount, deleteCredit, deleteCustomer, deleteReceivable } from '../services/deletions';
 import { Alert, Badge, Button, Card, Empty, Field, Initials, Input, Modal, MoneyInput, NumberInput, Select, Stat, Tabs } from '../ui/kit';
 
 const originOf = (r: Receivable) => (r.origin === 'lancamento' ? 'lancamento' : 'venda');
@@ -120,7 +122,8 @@ function AccountsList() {
 // Conta de um cliente
 // ---------------------------------------------------------------------------
 function CustomerAccount({ customerId }: { customerId: string }) {
-  const { go, operator, operators, fail, toast } = useApp();
+  const { go, operator, operators, fail, toast, isAdmin } = useApp();
+  const del = useDelete();
   const customer = useLiveQuery(() => db.customers.get(customerId), [customerId]);
   const data = useLiveQuery(async () => {
     const recs = await db.receivables.where('customerId').equals(customerId).toArray();
@@ -187,6 +190,8 @@ function CustomerAccount({ customerId }: { customerId: string }) {
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
+          {isAdmin && <Button variant="ghost" onClick={() => del({ title: 'Zerar conta', message: `Todas as pendências, lançamentos e o haver de ${customer.name} serão apagados (pagamentos ligados a eles saem do caixa; produtos lançados na conta voltam ao estoque). O cadastro do cliente fica.`, run: (op, reason) => clearCustomerAccount(op, customerId, reason), done: 'Conta zerada.' })}><XCircle size={16} /> Zerar conta</Button>}
+          {isAdmin && <Button variant="ghost" onClick={async () => { if (await del({ title: 'Excluir cliente', message: `${customer.name} e toda a conta (pendências, lançamentos e haver) serão apagados. As vendas antigas continuam no histórico, sem o nome do cliente.`, run: (op, reason) => deleteCustomer(op, customerId, reason), done: 'Cliente excluído.' })) go('fiado'); }}><Trash2 size={16} /> Excluir cliente</Button>}
           <Button variant="ghost" onClick={() => setModal('editar')}>Editar cadastro</Button>
           <Button variant="soft" onClick={() => setModal('credito')}><PiggyBank size={16} /> Adicionar haver</Button>
           <Button variant="primary" onClick={() => setModal('lancar')}><Plus size={16} /> Lançar na conta</Button>
@@ -252,7 +257,10 @@ function CustomerAccount({ customerId }: { customerId: string }) {
                           <td className="small">{r.dueDate ? <span className={late ? 'text-danger strong' : ''}>{fmtDate(r.dueDate)}{late ? ' · vencido' : ''}</span> : '—'}</td>
                           <td className="num">{formatBRL(r.originalCents)}</td>
                           <td className="num strong">{formatBRL(r.balanceCents)}</td>
-                          <td><Button size="sm" variant="ghost" icon onClick={() => setHist(r)} aria-label="Histórico do item"><History size={15} /></Button></td>
+                          <td className="nowrap">
+                            <Button size="sm" variant="ghost" icon onClick={() => setHist(r)} aria-label="Histórico do item"><History size={15} /></Button>
+                            {isAdmin && originOf(r) !== 'venda' && <Button size="sm" variant="ghost" icon aria-label="Excluir lançamento" onClick={() => del({ title: 'Excluir lançamento', message: `"${r.description}" sai da conta. Pagamentos já recebidos por ele saem do caixa e, se for produto, a quantidade volta ao estoque.`, run: (op, reason) => deleteReceivable(op, r.id, reason), done: 'Lançamento excluído.' })}><Trash2 size={15} /></Button>}
+                          </td>
                         </tr>
                       );
                     })}
@@ -285,7 +293,7 @@ function CustomerAccount({ customerId }: { customerId: string }) {
             <div className="table-wrap">
               <table className="table">
                 <thead>
-                  <tr><th>Data e hora</th><th>Movimento</th><th>Origem</th><th>Operador</th><th className="num">Valor</th><th className="num">Deve</th><th className="num">Haver</th></tr>
+                  <tr><th>Data e hora</th><th>Movimento</th><th>Origem</th><th>Operador</th><th className="num">Valor</th><th className="num">Deve</th><th className="num">Haver</th><th></th></tr>
                 </thead>
                 <tbody>
                   {statement.map((s, i) => {
@@ -303,6 +311,7 @@ function CustomerAccount({ customerId }: { customerId: string }) {
                         </td>
                         <td className="num strong">{formatBRL(s.debtAfter)}</td>
                         <td className="num strong">{formatBRL(s.haverAfter)}</td>
+                        <td>{isAdmin && s.creditId && s.kind === 'credito' && <Button size="sm" variant="ghost" icon aria-label="Excluir crédito" onClick={() => del({ title: 'Excluir crédito (haver)', message: `O crédito de ${formatBRL(s.haverDelta)} sai do haver do cliente. Se foi pago, o valor sai do caixa.`, run: (op, reason) => deleteCredit(op, s.creditId!, reason), done: 'Crédito excluído.' })}><Trash2 size={15} /></Button>}</td>
                       </tr>
                     );
                   })}
