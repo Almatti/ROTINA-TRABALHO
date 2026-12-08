@@ -50,7 +50,7 @@ async function mkProduct(price: number, cost: number, stock = 0) {
 const pay = (methodId: string, amountCents: number, tenderedCents = amountCents) => ({ id: 'p' + Math.random(), shareId: '' as const, payerLabel: '', methodId, amountCents, tenderedCents, acquirerId: '' as const, installments: 1 });
 
 describe('regras de linha do carrinho', () => {
-  const at = new Date().toISOString();
+  const at = new Date(Date.now() + 60_000).toISOString(); // depois do início da promoção criada abaixo
   const promo = { ...emptyPromotion('x'), id: 'pr', name: 'Semana', status: 'ativa' as const, skuIds: ['a'], type: 'percentual' as const, value: 2000 };
   const price = (id: string) => (id === 'a' ? 1000 : 500);
   const ctx = (allowPromoStacking: boolean, saleDiscountCents = 0) => ({ skuPrice: price, promoFor: (id: string, cents: number) => bestPromoFor([promo], id, cents, at), allowPromoStacking, saleDiscountCents });
