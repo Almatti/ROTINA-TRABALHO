@@ -9,7 +9,7 @@
 // LIMITE HONESTO: no navegador, quem tem acesso ao dispositivo e às ferramentas de desenvolvedor
 // pode ler o hash e testar senhas curtas offline. Isto é um controle operacional, não segurança forte.
 // Antes do uso online, esta senha DEVE ser substituída por credencial segura no servidor
-// (ver src/integrations/remote.ts e a flag `mustReplaceBeforeOnline`).
+// (flag `mustReplaceBeforeOnline`).
 import { db } from '../data/db';
 import { nowISO } from '../domain/dates';
 import { audit, BusinessError } from './core';

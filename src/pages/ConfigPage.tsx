@@ -13,6 +13,8 @@ import { DEFAULT_SHORTCUTS, saveSettings } from '../services/core';
 import { saveOperator } from '../services/operators';
 import { addFeeSchedule, saveAcquirer, savePaymentMethod } from '../services/payments';
 import { startFresh } from '../data/reset';
+import { disconnectSync } from '../sync/engine';
+import { CloudPanel } from './CloudPanel';
 import { exportBackup, restoreBackup, storageInfo, validateBackup, requestPersistence, type BackupFile, type BackupValidation } from '../data/backup';
 import { fiscalProvider } from '../integrations/fiscal';
 import { changeOwnerPassword, ownerSecretStatus } from '../services/authz';
@@ -519,6 +521,7 @@ function Backup() {
                 if (!adm) return;
                 const r = await confirm({ title: 'Apagar TODOS os dados', message: 'Esta ação apaga produtos, vendas, caixa, estoque e configurações deste navegador. Exporte um backup antes. Digite APAGAR no motivo para confirmar.', requireReason: true, reasonLabel: 'Digite APAGAR', danger: true, confirmLabel: 'Apagar tudo' });
                 if (r?.reason !== 'APAGAR') return r && toast('info', 'Confirmação incorreta. Nada foi apagado.');
+                await disconnectSync();
                 await db.delete();
                 location.reload();
               }}><Trash2 size={16} /> Apagar todos os dados locais</Button>
@@ -559,23 +562,26 @@ function Backup() {
 }
 
 function Integracoes() {
+  const { confirm, toast, isAdmin } = useApp();
   return (
-    <div className="grid cols-2">
-      {[
-        { name: 'Supabase (banco remoto, login, imagens, backups)', status: 'Não conectado', desc: 'Etapa futura, somente após sua aprovação. Reaproveitará o projeto Supabase que você indicar, sem sobrescrever dados existentes. Os dados locais serão migrados com revisão de duplicidades.' },
-        { name: 'GitHub (repositório próprio do PDV)', status: 'Não criado', desc: 'Um repositório novo e separado será criado na etapa de integração.' },
-        { name: 'Vercel (publicação)', status: 'Não configurado', desc: 'Um projeto novo e separado será criado na etapa de integração. O app já está pronto para build estático (Vite).' },
-        { name: 'NFC-e / SEFAZ', status: 'Não implementado', desc: 'Depende de credenciamento, certificado, CSC e aprovação separada. Ver aba Fiscal.' },
-      ].map((i) => (
-        <Card key={i.name}>
-          <div className="row nowrap"><span className="stat-icon"><CloudOff size={18} /></span><div className="grow"><h3>{i.name}</h3><Badge tone="neutral">{i.status}</Badge></div></div>
-          <p className="small muted mt">{i.desc}</p>
+    <div className="stack">
+      <CloudPanel mode="config" canManage={isAdmin} ask={async (title, message) => !!(await confirm({ title, message, confirmLabel: 'Continuar' }))} notify={(tone, msg) => toast(tone, msg)} />
+      <div className="grid cols-2">
+        {[
+          { name: 'GitHub', status: 'Em uso', ok: true, desc: 'Código no repositório ROTINA-TRABALHO, num ramo só do PDV, separado dos outros sistemas.' },
+          { name: 'Vercel (publicação)', status: 'Em uso', ok: true, desc: 'Publicado em pdv-varejo.vercel.app (projeto próprio do PDV).' },
+          { name: 'NFC-e / SEFAZ', status: 'Não implementado', ok: false, desc: 'Depende de credenciamento, certificado, CSC e aprovação separada. Ver aba Fiscal.' },
+        ].map((i) => (
+          <Card key={i.name}>
+            <div className="row nowrap"><span className="stat-icon">{i.ok ? <Database size={18} /> : <CloudOff size={18} />}</span><div className="grow"><h3>{i.name}</h3><Badge tone={i.ok ? 'ok' : 'neutral'}>{i.status}</Badge></div></div>
+            <p className="small muted mt">{i.desc}</p>
+          </Card>
+        ))}
+        <Card>
+          <div className="row nowrap"><span className="stat-icon"><Database size={18} /></span><div><h3>Banco local (IndexedDB)</h3><Badge tone="ok">Em uso</Badge></div></div>
+          <p className="small muted mt">O PDV sempre grava primeiro neste aparelho e funciona sem internet. Com a nuvem ligada, as alterações são enviadas e recebidas automaticamente.</p>
         </Card>
-      ))}
-      <Card>
-        <div className="row nowrap"><span className="stat-icon"><Database size={18} /></span><div><h3>Banco local (IndexedDB)</h3><Badge tone="ok">Em uso</Badge></div></div>
-        <p className="small muted mt">Nenhuma chamada externa é feita pelo aplicativo nesta etapa. Fontes e bibliotecas são empacotadas localmente.</p>
-      </Card>
+      </div>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { storageErrorMessage } from '../services/core';
 import { ensureSystemData } from '../services/system';
 import { Alert, Button, Field, Initials, Input, Switch } from '../ui/kit';
 import { PdvPage } from '../pages/pdv/PdvPage';
+import { CloudPanel } from '../pages/CloudPanel';
 import { CaixaPage } from '../pages/CaixaPage';
 import { ProdutosPage } from '../pages/ProdutosPage';
 import { EstoquePage } from '../pages/EstoquePage';
@@ -60,6 +61,16 @@ function Welcome() {
   const [history, setHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [cloud, setCloud] = useState(false);
+  if (cloud)
+    return (
+      <div className="welcome">
+        <div className="stack lg" style={{ maxWidth: 720, width: '100%' }}>
+          <CloudPanel mode="welcome" canManage ask={async (title, message) => window.confirm(`${title}\n\n${message}`)} notify={() => undefined} onJoined={() => location.reload()} />
+          <Button variant="ghost" onClick={() => setCloud(false)}>Voltar e configurar este aparelho do zero</Button>
+        </div>
+      </div>
+    );
   return (
     <div className="welcome">
       <div className="card stack lg">
@@ -106,6 +117,7 @@ function Welcome() {
         >
           <Sparkles size={18} /> Começar
         </Button>
+        <Button variant="ghost" onClick={() => setCloud(true)}>Já uso o PDV em outro aparelho (baixar da nuvem)</Button>
       </div>
     </div>
   );

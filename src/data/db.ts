@@ -2,6 +2,7 @@
 // Cada tabela corresponde a uma futura tabela no Supabase. As telas não usam o Dexie
 // diretamente para gravar: toda escrita passa pelos serviços em src/services.
 import Dexie, { type Table } from 'dexie';
+import { syncMiddleware } from '../sync/tracking';
 import type {
   Acquirer,
   AuditLog,
@@ -95,6 +96,8 @@ export class PdvDB extends Dexie {
       promotions: 'id, status, startsAt, endsAt, updatedAt',
       credits: 'id, customerId, kind, at',
     });
+    // Registro de alterações para a sincronização com a nuvem (só ativo quando conectada).
+    this.use(syncMiddleware(name));
   }
 }
 

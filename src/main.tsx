@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/plus-jakarta-sans';
 import './styles/app.css';
 import { App } from './app/App';
+import { startAutoSync } from './sync/auto';
 
 document.documentElement.dataset.theme = localStorage.getItem('pdv.theme') || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
@@ -18,3 +19,6 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => undefined);
   });
 }
+
+// Sincronização com a nuvem (só age se este aparelho estiver ligado a uma loja).
+void startAutoSync().catch(() => undefined);

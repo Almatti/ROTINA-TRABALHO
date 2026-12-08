@@ -117,6 +117,27 @@ Os atalhos podem ser alterados em Configurações → Atalhos.
 - Nada é apagado fisicamente: cancelamentos e devoluções criam movimentos vinculados.
 - As regras puras, sem banco, ficam em `src/domain/*`: dinheiro, preço, taxas, caixa, carrinho e divisão, relatórios e importadores.
 
+## Nuvem (Supabase)
+
+- **Onde fica:** no projeto Supabase **"Almatti's Project"**, numa área própria chamada **`pdv`**. O PDV não lê nem grava nenhuma tabela do sistema de pedidos (`public`), e não há funções do PDV fora de `pdv`.
+- **Tabelas:**
+  - `pdv.stores`: lojas;
+  - `pdv.members`: quem acessa cada loja;
+  - `pdv.records`: cada registro do app, com tabela, id, conteúdo em JSON e data da alteração.
+- **Acesso:** regras de acesso (RLS) por loja. Quem não é membro da loja não vê nem grava nada, e visitantes sem login não têm acesso ao espaço `pdv`.
+- **Contas:** o PDV entra com uma conta **já existente** no projeto e não cria contas. Toda conta nova nesse projeto ganha um perfil no sistema de pedidos, e isso misturaria os sistemas. Os operadores do caixa continuam entrando com o PIN.
+- **Como funciona:**
+  - o app grava primeiro no aparelho e funciona sem internet;
+  - com conexão, envia a fila de alterações e baixa as dos outros aparelhos: ao abrir o app, a cada 30 s, ao voltar a internet e logo depois de cada alteração;
+  - em conflito, vence a alteração mais recente;
+  - o estoque é recalculado pelas movimentações, para que dois caixas vendendo ao mesmo tempo não sobrescrevam o saldo um do outro.
+- **Não sincroniza:** vendas em espera (carrinho), operador logado, nome do terminal e tentativas de senha. Cada aparelho tem os seus.
+- **Primeiro uso:**
+  1. No aparelho principal: Configurações → Integrações → entrar → "Criar a loja na nuvem com os dados deste aparelho".
+  2. Nos outros aparelhos: na tela inicial, "Já uso o PDV em outro aparelho", ou em Integrações → "Usar neste aparelho". Os dados daquele aparelho são substituídos pelos da nuvem.
+- **Pré-requisito no painel do Supabase:** em Project Settings → Data API → Exposed schemas, adicione `pdv`.
+- **Limitação:** dois aparelhos vendendo **sem internet** ao mesmo tempo podem gerar o mesmo número de venda. Os valores e o estoque ficam certos; só a numeração se repete.
+
 ## Backup
 
 Configurações → Backup:
