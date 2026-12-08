@@ -3,7 +3,7 @@
 // 2) CSV – colunas: codigo;ean;descricao;unidade;quantidade;custo_unitario[;ncm;cest;cfop]
 // 3) PDF da "consulta completa" do Portal da NF-e (texto digital, sem OCR) – ver nfePortalPdf.ts.
 // PDF escaneado/DANFE de fornecedor não é lido (OCR erraria valores/códigos).
-import type { PurchaseLine } from './types';
+import type { PurchaseLine, PurchaseLineExtras } from './types';
 import { parseBRL, roundCents } from './money';
 
 export interface ParsedPurchase {
@@ -56,6 +56,36 @@ export function withPackInfo(l: PurchaseLine, eanCom: string, eanTrib: string, u
   };
 }
 
+export const EXTRA_LABELS: Record<keyof PurchaseLineExtras, string> = { icmsSt: 'ICMS-ST', fcpSt: 'FCP-ST', ipi: 'IPI', frete: 'Frete', seguro: 'Seguro', outras: 'Outras despesas', desconto: 'Desconto' };
+
+/** Soma o que é pago além do valor do produto (o desconto reduz). */
+export function extrasTotal(e: PurchaseLineExtras): number {
+  return e.icmsSt + e.fcpSt + e.ipi + e.frete + e.seguro + e.outras - e.desconto;
+}
+
+export function withExtras(l: PurchaseLine, e: PurchaseLineExtras): PurchaseLine {
+  return { ...l, extras: e, extraCents: extrasTotal(e) };
+}
+
+/**
+ * Custo por unidade de estoque: (valor do produto + impostos e despesas da linha) ÷ (quantidade × conversão).
+ * Ex.: 2 CX × R$ 31,955 + ST R$ 21,24 + IPI R$ 1,25 = R$ 86,40 ÷ 24 un = R$ 3,60.
+ */
+export function stockUnitCostCents(l: Pick<PurchaseLine, 'qty' | 'conversion' | 'unitCostCents' | 'extraCents'> & { totalCents?: number }): number {
+  const conv = l.conversion || 1;
+  if (l.qty > 0) return roundCents((lineProductCents(l) + (l.extraCents ?? 0)) / (l.qty * conv));
+  return roundCents(l.unitCostCents / conv);
+}
+
+/**
+ * Valor dos produtos da linha. Usa o total exato da nota quando a diferença para quantidade × unitário
+ * é só arredondamento (unitário da nota tem até 10 casas); se o usuário mudou unitário/quantidade, recalcula.
+ */
+export function lineProductCents(l: { qty: number; unitCostCents: number; totalCents?: number }): number {
+  const calc = l.unitCostCents * l.qty;
+  return l.totalCents != null && l.totalCents > 0 && Math.abs(calc - l.totalCents) <= Math.max(1, l.qty * 0.5) ? l.totalCents : roundCents(calc);
+}
+
 export function parseNFeXml(xml: string): ParsedPurchase {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('Arquivo XML inválido ou corrompido.');
@@ -80,7 +110,17 @@ export function parseNFeXml(xml: string): ParsedPurchase {
     const unitCost = decToCents(txt(prod, 'vUnCom'));
     const eanCom = cleanEan(txt(prod, 'cEAN'));
     const eanTrib = cleanEan(txt(prod, 'cEANTrib'));
-    return withPackInfo({
+    const ipi = imposto?.getElementsByTagName('IPITrib')[0];
+    const extras: PurchaseLineExtras = {
+      icmsSt: decToCents(txt(icmsGroup, 'vICMSST')),
+      fcpSt: decToCents(txt(icmsGroup, 'vFCPST')),
+      ipi: decToCents(txt(ipi, 'vIPI')),
+      frete: decToCents(txt(prod, 'vFrete')),
+      seguro: decToCents(txt(prod, 'vSeg')),
+      outras: decToCents(txt(prod, 'vOutro')),
+      desconto: decToCents(txt(prod, 'vDesc')),
+    };
+    return withExtras(withPackInfo({
       lineNo: Number(det.getAttribute('nItem') || idx + 1),
       supplierCode: txt(prod, 'cProd'),
       barcode: cleanEan(txt(prod, 'cEAN')) || cleanEan(txt(prod, 'cEANTrib')),
@@ -97,9 +137,12 @@ export function parseNFeXml(xml: string): ParsedPurchase {
       conversion: 1,
       action: 'criar',
       skuId: '',
-    }, eanCom, eanTrib, txt(prod, 'uTrib'), Number(txt(prod, 'qTrib') || '0'));
+    }, eanCom, eanTrib, txt(prod, 'uTrib'), Number(txt(prod, 'qTrib') || '0')), extras);
   });
   if (!lines.length) throw new Error('Nenhum item (det) encontrado no XML.');
+  const vNF = decToCents(txt(total, 'vNF'));
+  const landed = lines.reduce((a, l) => a + l.totalCents + (l.extraCents ?? 0), 0);
+  if (vNF && Math.abs(vNF - landed) > 1) warnings.push(`Produtos + impostos e despesas dos itens (${(landed / 100).toFixed(2)}) não fecham com o total da nota (${(vNF / 100).toFixed(2)}). Confira o custo.`);
   return {
     source: 'xml_nfe',
     accessKey,

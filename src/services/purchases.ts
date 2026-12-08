@@ -7,7 +7,7 @@ import { formatBRL, roundCents } from '../domain/money';
 import { audit, BusinessError } from './core';
 import { applyStock } from './stock';
 import { emptyFiscal, newProduct, newSku } from './products';
-import type { ParsedPurchase } from '../domain/importers';
+import { stockUnitCostCents, type ParsedPurchase } from '../domain/importers';
 
 export async function alreadyImported(accessKey: string): Promise<PurchaseDoc | undefined> {
   if (!accessKey) return undefined;
@@ -68,7 +68,8 @@ export async function confirmPurchase(operatorId: string, parsed: ParsedPurchase
         continue;
       }
       const stockQty = +(l.qty * l.conversion).toFixed(3);
-      const unitCost = roundCents(l.unitCostCents / l.conversion);
+      // Custo por unidade de estoque já com impostos e despesas da linha (ST, IPI, frete...).
+      const unitCost = stockUnitCostCents(l);
       let skuId = l.skuId;
       const fiscalFromDoc = {
         ...emptyFiscal(),

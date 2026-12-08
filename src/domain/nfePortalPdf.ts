@@ -2,7 +2,7 @@
 // navegador. Usa o TEXTO DIGITAL do PDF (sem OCR): cada valor é o que está logo abaixo do seu rótulo
 // no layout oficial da consulta. Outros PDFs (DANFE de fornecedor, nota escaneada) não são aceitos.
 import type { PurchaseLine } from './types';
-import { withPackInfo, type ParsedPurchase } from './importers';
+import { withExtras, withPackInfo, type ParsedPurchase } from './importers';
 import { extractPdfText, type PdfTextItem, type PdfTextPage } from './pdfText';
 import { roundCents } from './money';
 
@@ -159,7 +159,20 @@ export function parsePortalPages(pages: PdfTextPage[]): ParsedPurchase {
     const unitCostCents = !isNaN(unitCost) ? roundCents(unitCost * 100) : qtyOk > 0 ? roundCents(totalCents / qtyOk) : 0;
     if (qtyOk > 0 && unitCost > 0 && Math.abs(qtyOk * unitCost - total) > 0.05) warnings.push(`Item ${lineNo}: quantidade × valor unitário não bate com o total do item. Confira.`);
     const unitCom = unit || f('Unidade Comercial').toUpperCase();
-    lines.push(withPackInfo({
+    const cents = (label: string | RegExp) => {
+      const v = brNum(f(label));
+      return isNaN(v) ? 0 : roundCents(v * 100);
+    };
+    const extras = {
+      icmsSt: cents('Valor do ICMS ST'),
+      fcpSt: cents(/^Valor do FCP retido por Substituição/),
+      ipi: cents('Valor IPI'),
+      frete: cents('Valor Total do Frete'),
+      seguro: cents('Valor do Seguro'),
+      outras: cents('Outras Despesas Acessórias'),
+      desconto: cents('Valor do Desconto'),
+    };
+    lines.push(withExtras(withPackInfo({
       lineNo,
       supplierCode: f('Código do Produto'),
       barcode: (ean && ean.length >= 8 ? ean : '') || (eanTrib && eanTrib.length >= 8 ? eanTrib : ''),
@@ -176,7 +189,7 @@ export function parsePortalPages(pages: PdfTextPage[]): ParsedPurchase {
       conversion: 1,
       action: 'criar',
       skuId: '',
-    }, ean, eanTrib, f('Unidade Tributável'), brNum(f('Quantidade Tributável')) || 0));
+    }, ean, eanTrib, f('Unidade Tributável'), brNum(f('Quantidade Tributável')) || 0), extras));
   });
 
   const totProd = brNum(field('Valor Total dos Produtos', totStart?.idx ?? 0));
@@ -184,6 +197,10 @@ export function parsePortalPages(pages: PdfTextPage[]): ParsedPurchase {
   if (!isNaN(totProd)) {
     if (Math.abs(roundCents(totProd * 100) - sum) > 1) warnings.unshift(`ATENÇÃO: a soma dos itens lidos (${(sum / 100).toFixed(2)}) não bate com o "Valor Total dos Produtos" da nota (${totProd.toFixed(2)}). Não confirme sem conferir.`);
   } else warnings.push('"Valor Total dos Produtos" não encontrado para conferência.');
+  const landed = lines.reduce((a, l) => a + l.totalCents + (l.extraCents ?? 0), 0);
+  if (!isNaN(totalNf) && Math.abs(roundCents(totalNf * 100) - landed) > 1) {
+    warnings.push(`Produtos + impostos e despesas lidos dos itens (${(landed / 100).toFixed(2)}) não fecham com o total da nota (${totalNf.toFixed(2)}). Confira o custo de cada item.`);
+  }
 
   return {
     source: 'pdf_portal',

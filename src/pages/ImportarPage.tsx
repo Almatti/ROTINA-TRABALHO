@@ -4,13 +4,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { CheckCircle2, FileCode2, FileSpreadsheet, FileText, Upload } from 'lucide-react';
 import { db } from '../data/db';
 import type { PurchaseDoc, PurchaseLine } from '../domain/types';
-import { parseNFeXml, parsePurchaseCsv, type ParsedPurchase } from '../domain/importers';
+import { EXTRA_LABELS, lineProductCents, parseNFeXml, parsePurchaseCsv, stockUnitCostCents, type ParsedPurchase } from '../domain/importers';
 import { formatBRL, formatQty, roundCents } from '../domain/money';
 import { fmtDateTime } from '../domain/dates';
 import { useApp } from '../app/context';
 import { useCatalog } from '../app/hooks';
 import { alreadyImported, confirmPurchase, suggestMatches, type DuplicateHint } from '../services/purchases';
-import { Alert, Badge, Button, Card, Empty, Modal, MoneyInput, NumberInput, Select } from '../ui/kit';
+import { Alert, Badge, Button, Card, Empty, Modal, MoneyInput, NumberInput, Select, Switch } from '../ui/kit';
 
 export function ImportarPage() {
   const { operator, settings, toast, fail, confirm } = useApp();
@@ -22,6 +22,7 @@ export function ImportarPage() {
   const [hints, setHints] = useState<Record<number, DuplicateHint[]>>({});
   const [dup, setDup] = useState<PurchaseDoc | undefined>();
   const [busy, setBusy] = useState(false);
+  const [withTaxes, setWithTaxes] = useState(true); // somar impostos e despesas da nota ao custo
   const [view, setView] = useState<PurchaseDoc | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -88,9 +89,18 @@ export function ImportarPage() {
             {dup && <Alert tone="danger">Esta NF-e (chave {parsed.accessKey}) já foi importada em {fmtDateTime(dup.importedAt)}. A confirmação será bloqueada para não duplicar estoque.</Alert>}
             {parsed.warnings.map((w) => <Alert key={w} tone="warn">{w}</Alert>)}
             <Alert>Para cada linha escolha: <b>vincular</b> a um produto existente, <b>criar</b> novo produto ou <b>ignorar</b>. <b>Conversão</b> = unidades que vêm em cada embalagem da nota (ex.: 1 CX = 12 UN); o custo unitário do produto é o custo da embalagem dividido por ela. Quando a nota informa a quantidade por embalagem, a conversão já vem preenchida. Dados fiscais da nota entram como “importado de NF-e – pendente de revisão”.</Alert>
+            <div className="row between">
+              <Switch checked={withTaxes} onChange={setWithTaxes} label={<span className="small"><b>Somar impostos e despesas ao custo</b> (ICMS-ST, FCP-ST, IPI, frete, seguro e outras despesas, menos desconto)</span>} />
+              {(() => {
+                const prod = lines.filter((l) => l.action !== 'ignorar').reduce((a, l) => a + lineProductCents(l), 0);
+                const ext = withTaxes ? lines.filter((l) => l.action !== 'ignorar').reduce((a, l) => a + (l.extraCents ?? 0), 0) : 0;
+                return <span className="small">Produtos {formatBRL(prod)} + impostos/desp. {formatBRL(ext)} = <b>{formatBRL(prod + ext)}</b> (nota: {formatBRL(parsed.totalCents)})</span>;
+              })()}
+            </div>
+            <p className="tiny muted">ICMS próprio, PIS e COFINS já estão dentro do preço do produto e não são somados de novo. Se a empresa aproveita crédito desses impostos (Regime Normal), confirme com o contador o custo a usar. IBS/CBS de 2026 são informativos e não entram.</p>
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>#</th><th>Item da nota</th><th>Ação</th><th>Produto do sistema</th><th className="num">Qtd. nota</th><th className="num">Conversão</th><th className="num">Entra no estoque</th><th className="num">Custo un. nota</th><th className="num">Custo un. estoque</th></tr></thead>
+                <thead><tr><th>#</th><th>Item da nota</th><th>Ação</th><th>Produto do sistema</th><th className="num">Qtd. nota</th><th className="num">Conversão</th><th className="num">Entra no estoque</th><th className="num">Custo un. nota</th><th className="num" title="ICMS-ST + FCP-ST + IPI + frete + seguro + outras despesas − desconto, total da linha">Impostos e desp.</th><th className="num">Custo un. estoque</th></tr></thead>
                 <tbody>
                   {lines.map((l, i) => (
                     <tr key={l.lineNo} style={{ opacity: l.action === 'ignorar' ? 0.5 : 1 }}>
@@ -123,7 +133,11 @@ export function ImportarPage() {
                       </td>
                       <td className="num">{formatQty(+(l.qty * l.conversion).toFixed(3))}</td>
                       <td className="num" style={{ width: 130 }}><MoneyInput value={l.unitCostCents} onChange={(c) => setLine(i, { unitCostCents: c })} /></td>
-                      <td className="num">{formatBRL(roundCents(l.unitCostCents / (l.conversion || 1)))}</td>
+                      <td className="num" style={{ width: 130, opacity: withTaxes ? 1 : 0.4 }} title={l.extras ? (Object.keys(EXTRA_LABELS) as (keyof typeof EXTRA_LABELS)[]).filter((k) => l.extras![k]).map((k) => `${EXTRA_LABELS[k]}: ${k === 'desconto' ? '−' : ''}${formatBRL(l.extras![k])}`).join('\n') || 'Sem impostos/despesas adicionais na nota' : 'Informe se houver (ST, IPI, frete…)'}>
+                        <MoneyInput value={l.extraCents ?? 0} disabled={!withTaxes} onChange={(c) => setLine(i, { extraCents: c })} />
+                        {l.extras && (l.extraCents ?? 0) !== 0 && <div className="tiny muted">{(Object.keys(EXTRA_LABELS) as (keyof typeof EXTRA_LABELS)[]).filter((k) => l.extras![k]).map((k) => EXTRA_LABELS[k]).join(' + ')}</div>}
+                      </td>
+                      <td className="num strong">{formatBRL(stockUnitCostCents(withTaxes ? l : { ...l, extraCents: 0 }))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -137,7 +151,7 @@ export function ImportarPage() {
                 if (!r) return;
                 setBusy(true);
                 try {
-                  await confirmPurchase(operator!.id, parsed, lines, fileName, settings.targetMarginBp);
+                  await confirmPurchase(operator!.id, parsed, withTaxes ? lines : lines.map((l) => ({ ...l, extraCents: 0 })), fileName, settings.targetMarginBp);
                   toast('success', 'Nota importada e estoque atualizado.');
                   setParsed(null);
                 } catch (e) {

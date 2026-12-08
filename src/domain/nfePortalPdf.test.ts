@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { conversionFromDoc, withPackInfo, type ParsedPurchase } from './importers';
+import { conversionFromDoc, extrasTotal, stockUnitCostCents, withExtras, withPackInfo, type ParsedPurchase } from './importers';
 import { brNum, parsePortalPages, validAccessKey } from './nfePortalPdf';
 import type { PdfTextItem, PdfTextPage } from './pdfText';
 import { db, useTestDb } from '../data/db';
@@ -44,6 +44,29 @@ describe('embalagem: conversão pela nota', () => {
   });
 });
 
+describe('impostos e despesas no custo', () => {
+  it('soma ST, FCP-ST, IPI, frete, seguro e outras; desconto reduz', () => {
+    expect(extrasTotal({ icmsSt: 2124, fcpSt: 10, ipi: 125, frete: 50, seguro: 5, outras: 6, desconto: 20 })).toBe(2300);
+    // Nota real de exemplo: 2 CX de 12 a R$ 31,955 + ST 21,24 + IPI 1,25 → R$ 3,60 por unidade
+    const l = { qty: 2, conversion: 12, unitCostCents: 3196, extraCents: 2249 };
+    expect(stockUnitCostCents(l)).toBe(360);
+    expect(stockUnitCostCents({ ...l, extraCents: 0 })).toBe(266);
+  });
+
+  it('confirmar a compra grava o custo com impostos', async () => {
+    const base = { lineNo: 1, supplierCode: 'B1', barcode: '', description: 'REFRI', ncm: '22021000', cest: '', cfop: '5401', origem: '0', cstCsosn: '10', unit: 'CX', qty: 1, unitCostCents: 5050, totalCents: 5050, conversion: 9, action: 'criar' as const, skuId: '' };
+    const line = withExtras(base, { icmsSt: 468, fcpSt: 0, ipi: 98, frete: 0, seguro: 0, outras: 0, desconto: 0 });
+    const parsed: ParsedPurchase = { source: 'pdf_portal', accessKey: '', number: '1', series: '1', issueDate: '', supplierName: 'F', supplierCnpj: '', totalCents: 5616, lines: [line], warnings: [] };
+    useTestDb('pdv-tax-' + Date.now());
+    const op = await initialize({ storeName: 'T', adminName: 'A', pin: '', demo: false, demoHistory: false });
+    await confirmPurchase(op, parsed, parsed.lines, 'n.pdf', 4000);
+    const sku = (await db.skus.toArray())[0];
+    expect(sku.costCents).toBe(624); // (50,50 + 4,68 + 0,98) ÷ 9
+    const mov = (await db.stockMovements.toArray())[0];
+    expect(mov.unitCostCents).toBe(624);
+  });
+});
+
 describe('PDF da consulta completa do Portal da NF-e', () => {
   // Monta "páginas" como o extrator devolve: rótulo e, logo abaixo e um pouco à direita, o valor.
   const page = (rows: [number, number, string][]): PdfTextPage => ({ width: 595, height: 842, items: rows.map(([x, top, text]): PdfTextItem => ({ page: 0, x, top, size: 8, text })) });
@@ -55,7 +78,7 @@ describe('PDF da consulta completa do Portal da NF-e', () => {
       ...field(57, 90, 'Série', '1'),
       ...field(100, 90, 'Número', '123'),
       ...field(160, 90, 'Data de Emissão', '28/10/2026 21:21:12-03:00'),
-      ...field(400, 90, 'Valor Total da Nota Fiscal', '60,000'),
+      ...field(400, 90, 'Valor Total da Nota Fiscal', '67,000'),
       [57, 120, 'Emitente'],
       ...field(57, 135, 'CNPJ', '11.111.111/0001-91'),
       ...field(180, 135, 'Nome / Razão Social', 'FORNECEDOR FICTICIO LTDA'),
@@ -74,7 +97,9 @@ describe('PDF da consulta completa do Portal da NF-e', () => {
       ...field(520, 390, 'Quantidade Tributável', '24,0000'),
       ...field(60, 420, 'Valor unitário de comercialização', '24,0000000000'),
       ...field(60, 450, 'Origem da Mercadoria', '0 - Nacional'),
-      ...field(300, 450, 'Tributação do ICMS', '00 - Tributada integralmente'),
+      ...field(300, 450, 'Tributação do ICMS', '10 - Tributada e com cobrança do ICMS por ST'),
+      ...field(380, 470, 'Valor do ICMS ST', '6,000'),
+      ...field(380, 488, 'Valor IPI', '1,000'),
       [77, 500, '2'], [96, 500, 'COPO 200ML'], [363, 500, '1,0000'], [415, 500, 'PCT'], [487, 500, '12,000'],
       ...field(60, 525, 'Código do Produto', 'X20'),
       ...field(180, 525, 'Código NCM', '39241000'),
@@ -86,11 +111,13 @@ describe('PDF da consulta completa do Portal da NF-e', () => {
 
   it('lê cabeçalho, itens, fiscal e embalagem', () => {
     const p = parsePortalPages([build('60,000')]);
-    expect(p).toMatchObject({ source: 'pdf_portal', accessKey: KEY, number: '123', series: '1', supplierCnpj: '11111111000191', supplierName: 'FORNECEDOR FICTICIO LTDA', totalCents: 6000 });
+    expect(p).toMatchObject({ source: 'pdf_portal', accessKey: KEY, number: '123', series: '1', supplierCnpj: '11111111000191', supplierName: 'FORNECEDOR FICTICIO LTDA', totalCents: 6700 });
     expect(p.lines).toHaveLength(2);
-    expect(p.lines[0]).toMatchObject({ description: 'AGUA 500ML CX 12', supplierCode: 'X10', ncm: '22011000', cest: '', cfop: '5102', origem: '0', cstCsosn: '00', qty: 2, unit: 'CX', unitCostCents: 2400, totalCents: 4800, conversion: 12, barcodeUnit: '7890000000013' });
-    expect(p.lines[1]).toMatchObject({ description: 'COPO 200ML', ncm: '39241000', qty: 1, unit: 'PCT', totalCents: 1200, conversion: 1 });
-    expect(p.warnings.some((w) => w.startsWith('ATENÇÃO'))).toBe(false);
+    expect(p.lines[0]).toMatchObject({ description: 'AGUA 500ML CX 12', supplierCode: 'X10', ncm: '22011000', cest: '', cfop: '5102', origem: '0', cstCsosn: '10', extraCents: 700, qty: 2, unit: 'CX', unitCostCents: 2400, totalCents: 4800, conversion: 12, barcodeUnit: '7890000000013' });
+    expect(p.lines[1]).toMatchObject({ description: 'COPO 200ML', ncm: '39241000', qty: 1, unit: 'PCT', totalCents: 1200, conversion: 1, extraCents: 0 });
+    expect(p.warnings.some((w) => w.startsWith('ATENÇÃO') || /não fecham/.test(w))).toBe(false);
+    // custo por unidade com impostos: (48,00 + ST 6,00 + IPI 1,00) ÷ 24 = 2,29
+    expect(stockUnitCostCents(p.lines[0])).toBe(229);
   });
 
   it('avisa quando a soma dos itens não bate com o total de produtos', () => {

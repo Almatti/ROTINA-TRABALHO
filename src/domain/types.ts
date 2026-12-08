@@ -541,8 +541,24 @@ export interface PurchaseLine {
   barcodeUnit?: string;
   /** Conversão sugerida pela própria nota (quantidade tributável ÷ quantidade comercial). */
   conversionFromDoc?: number;
+  /**
+   * Impostos e despesas pagos ALÉM do valor do produto, total da linha (centavos): ICMS-ST + FCP-ST + IPI
+   * + frete + seguro + outras despesas − desconto. Entra no custo. ICMS próprio, PIS e COFINS já estão no preço.
+   */
+  extraCents?: number;
+  extras?: PurchaseLineExtras;
   action: PurchaseLineAction;
   skuId: ID | '';
+}
+
+export interface PurchaseLineExtras {
+  icmsSt: number;
+  fcpSt: number;
+  ipi: number;
+  frete: number;
+  seguro: number;
+  outras: number;
+  desconto: number;
 }
 
 export interface PurchaseDoc {
