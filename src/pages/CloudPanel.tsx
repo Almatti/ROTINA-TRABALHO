@@ -159,7 +159,7 @@ export function CloudPanel({ mode, ask, notify, canManage, onJoined }: CloudPane
         {email && !st.connected && (
           <div className="stack">
             <div className="row between"><span className="small">Conta: <b>{email}</b></span><Button size="sm" variant="ghost" onClick={doLogout}><LogOut size={14} /> Sair da conta</Button></div>
-            {stores === null ? <p className="small muted">Carregando lojas…</p> : (
+            {stores === null ? (err ? <div><Button size="sm" onClick={loadStores}><RefreshCw size={14} /> Tentar de novo</Button></div> : <p className="small muted">Carregando lojas…</p>) : (
               <>
                 {stores.map((s) => (
                   <div key={s.id} className="row between list-item" style={{ padding: 10 }}>
