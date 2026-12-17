@@ -1,5 +1,6 @@
 // Confirmação de documento de compra importado: cria/vincula produtos e dá entrada no estoque
-// SOMENTE após confirmação. A mesma NF-e (chave de acesso) não é importada duas vezes.
+// SOMENTE após confirmação. Cada ITEM de uma NF-e (chave de acesso) só entra uma vez: dá para importar
+// a nota em partes (alguns itens agora, o restante depois), sem nunca duplicar o estoque de um item.
 import { db, uid } from '../data/db';
 import type { PurchaseDoc, PurchaseLine } from '../domain/types';
 import { nowISO } from '../domain/dates';
@@ -9,9 +10,20 @@ import { applyStock } from './stock';
 import { emptyFiscal, newProduct, newSku } from './products';
 import { stockUnitCostCents, type ParsedPurchase } from '../domain/importers';
 
-export async function alreadyImported(accessKey: string): Promise<PurchaseDoc | undefined> {
+export interface ImportedState {
+  docs: PurchaseDoc[];
+  /** Números dos itens da nota que já deram entrada. */
+  lineNos: Set<number>;
+}
+
+/** O que já foi importado desta NF-e (pode ter sido em várias vezes). */
+export async function importedState(accessKey: string): Promise<ImportedState | undefined> {
   if (!accessKey) return undefined;
-  return db.purchases.where('accessKey').equals(accessKey).first();
+  const docs = (await db.purchases.where('accessKey').equals(accessKey).toArray()).sort((a, b) => a.importedAt.localeCompare(b.importedAt));
+  if (!docs.length) return undefined;
+  const lineNos = new Set<number>();
+  for (const d of docs) for (const l of d.lines) if (l.action !== 'ignorar') lineNos.add(l.lineNo);
+  return { docs, lineNos };
 }
 
 export interface DuplicateHint {
@@ -45,9 +57,11 @@ export async function confirmPurchase(operatorId: string, parsed: ParsedPurchase
     if (l.action !== 'ignorar' && !(l.qty > 0 && l.conversion > 0)) throw new BusinessError(`Linha ${l.lineNo}: quantidade/conversão inválida.`);
   }
   return db.transaction('rw', [db.purchases, db.suppliers, db.products, db.skus, db.stockMovements, db.priceHistory, db.audit], async () => {
-    if (parsed.accessKey) {
-      const dup = await db.purchases.where('accessKey').equals(parsed.accessKey).first();
-      if (dup) throw new BusinessError(`Esta NF-e já foi importada em ${new Date(dup.importedAt).toLocaleString('pt-BR')}. O estoque não será duplicado.`);
+    const prev = await importedState(parsed.accessKey);
+    if (prev) {
+      const again = lines.filter((l) => l.action !== 'ignorar' && prev.lineNos.has(l.lineNo));
+      if (again.length)
+        throw new BusinessError(`${again.length === 1 ? 'O item' : 'Os itens'} ${again.map((l) => l.lineNo).join(', ')} desta NF-e já ${again.length === 1 ? 'foi importado' : 'foram importados'}. O estoque não será duplicado; importe só os itens que faltam.`);
     }
     const now = nowISO();
     let supplierId = '';
@@ -134,6 +148,7 @@ export async function confirmPurchase(operatorId: string, parsed: ParsedPurchase
       status: 'confirmado',
       importedAt: now,
       operatorId,
+      ...(prev ? { complementOf: prev.docs[0].id } : {}),
     };
     await db.purchases.add(doc);
     await audit(operatorId, 'compra.importar', 'purchase', docId, `Importado ${ref}: ${finalLines.filter((l) => l.action !== 'ignorar').length} linha(s), total ${formatBRL(parsed.totalCents)}`);

@@ -577,6 +577,8 @@ export interface PurchaseDoc {
   status: 'confirmado';
   importedAt: ISODateTime;
   operatorId: ID;
+  /** Importação em partes: id do primeiro documento desta mesma nota (este traz só os itens que faltavam). */
+  complementOf?: ID;
 }
 
 // ---------- Rascunhos (carrinho em andamento / vendas suspensas) ----------

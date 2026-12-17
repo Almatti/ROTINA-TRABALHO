@@ -9,7 +9,7 @@ import { formatBRL, formatQty, roundCents } from '../domain/money';
 import { fmtDateTime } from '../domain/dates';
 import { useApp } from '../app/context';
 import { useCatalog } from '../app/hooks';
-import { alreadyImported, confirmPurchase, suggestMatches, type DuplicateHint } from '../services/purchases';
+import { importedState, type ImportedState, confirmPurchase, suggestMatches, type DuplicateHint } from '../services/purchases';
 import { Alert, Badge, Button, Card, Empty, Modal, MoneyInput, NumberInput, Select, Switch } from '../ui/kit';
 
 export function ImportarPage() {
@@ -20,7 +20,7 @@ export function ImportarPage() {
   const [fileName, setFileName] = useState('');
   const [lines, setLines] = useState<PurchaseLine[]>([]);
   const [hints, setHints] = useState<Record<number, DuplicateHint[]>>({});
-  const [dup, setDup] = useState<PurchaseDoc | undefined>();
+  const [dup, setDup] = useState<ImportedState | undefined>();
   const [busy, setBusy] = useState(false);
   const [withTaxes, setWithTaxes] = useState(true); // somar impostos e despesas da nota ao custo
   const [view, setView] = useState<PurchaseDoc | null>(null);
@@ -39,7 +39,8 @@ export function ImportarPage() {
         p = /\.xml$/i.test(f.name) || text.trimStart().startsWith('<') ? parseNFeXml(text) : parsePurchaseCsv(text);
       }
       setParsed(p);
-      setDup(await alreadyImported(p.accessKey));
+      const prev = await importedState(p.accessKey);
+      setDup(prev);
       const supplier = p.supplierCnpj ? await db.suppliers.where('cnpj').equals(p.supplierCnpj).first() : undefined;
       const h: Record<number, DuplicateHint[]> = {};
       const ls: PurchaseLine[] = [];
@@ -47,7 +48,11 @@ export function ImportarPage() {
         const m = await suggestMatches(l, supplier?.id ?? '');
         h[l.lineNo] = m;
         const strong = m.find((x) => x.reason === 'codigo_barras');
-        ls.push(strong ? { ...l, action: 'vincular', skuId: strong.skuId } : l);
+        if (prev?.lineNos.has(l.lineNo)) {
+          // Item que já deu entrada numa importação anterior desta nota: fica bloqueado.
+          const before = prev.docs.flatMap((d) => d.lines).find((x) => x.lineNo === l.lineNo && x.action !== 'ignorar');
+          ls.push({ ...l, action: 'ignorar', skuId: before?.skuId ?? '' });
+        } else ls.push(strong ? { ...l, action: 'vincular', skuId: strong.skuId } : l);
       }
       setHints(h);
       setLines(ls);
@@ -67,7 +72,7 @@ export function ImportarPage() {
         <div className="row between">
           <div className="stack" style={{ maxWidth: 620 }}>
             <h2>Importar nota de compra</h2>
-            <p className="muted small">Prioridade: <b>XML da NF-e</b> → CSV/planilha → digitação manual. Nada é gravado antes da sua confirmação; o estoque só entra após confirmar. A mesma NF-e não é importada duas vezes.</p>
+            <p className="muted small">Prioridade: <b>XML da NF-e</b> → CSV/planilha → digitação manual. Nada é gravado antes da sua confirmação; o estoque só entra após confirmar. Dá para importar uma nota em partes: cada item da nota só entra no estoque uma vez.</p>
           </div>
           <div className="row">
             <input ref={fileRef} type="file" accept=".xml,.csv,.txt,.pdf,text/xml,application/xml,text/csv" hidden onChange={(e) => onFile(e.target.files?.[0])} />
@@ -86,7 +91,9 @@ export function ImportarPage() {
       {parsed && (
         <Card title={`Prévia: ${fileName}`} sub={parsed.source !== 'csv' ? `${parsed.source === 'pdf_portal' ? 'PDF da consulta · ' : ''}NF-e nº ${parsed.number} série ${parsed.series} · ${parsed.supplierName} (${parsed.supplierCnpj}) · emissão ${parsed.issueDate ? fmtDateTime(parsed.issueDate) : '—'}` : 'Arquivo CSV'} actions={<Badge>{formatBRL(parsed.totalCents)}</Badge>}>
           <div className="stack">
-            {dup && <Alert tone="danger">Esta NF-e (chave {parsed.accessKey}) já foi importada em {fmtDateTime(dup.importedAt)}. A confirmação será bloqueada para não duplicar estoque.</Alert>}
+            {dup && (dup.lineNos.size >= lines.length
+              ? <Alert tone="danger">Todos os {lines.length} itens desta NF-e já foram importados (última vez em {fmtDateTime(dup.docs[dup.docs.length - 1].importedAt)}). Nada a importar, para não duplicar estoque.</Alert>
+              : <Alert tone="info">Esta NF-e já foi importada <b>em parte</b>: {dup.lineNos.size} de {lines.length} itens deram entrada (em {dup.docs.map((d) => fmtDateTime(d.importedAt)).join(', ')}). Esses itens aparecem como <b>já importado</b> e não entram de novo; agora você importa só os que faltam.</Alert>)}
             {parsed.warnings.map((w) => <Alert key={w} tone="warn">{w}</Alert>)}
             <Alert>Para cada linha escolha: <b>vincular</b> a um produto existente, <b>criar</b> novo produto ou <b>ignorar</b>. <b>Conversão</b> = unidades que vêm em cada embalagem da nota (ex.: 1 CX = 12 UN); o custo unitário do produto é o custo da embalagem dividido por ela. Quando a nota informa a quantidade por embalagem, a conversão já vem preenchida. Dados fiscais da nota entram como “importado de NF-e – pendente de revisão”.</Alert>
             <div className="row between">
@@ -111,11 +118,11 @@ export function ImportarPage() {
                         {(hints[l.lineNo] ?? []).length > 0 && <div className="tiny" style={{ color: 'var(--warn)' }}>Possível duplicidade: {hints[l.lineNo].map((h) => `${h.label} (${h.reason === 'codigo_barras' ? 'código de barras' : h.reason === 'codigo_fornecedor' ? 'código' : 'descrição'})`).join('; ')}</div>}
                       </td>
                       <td>
-                        <Select value={l.action} onChange={(v) => setLine(i, { action: v as PurchaseLine['action'], skuId: v === 'vincular' ? l.skuId || hints[l.lineNo]?.[0]?.skuId || '' : '' })} style={{ width: 120, height: 36 }}>
+                        {dup?.lineNos.has(l.lineNo) ? <Badge tone="ok">Já importado</Badge> : <Select value={l.action} onChange={(v) => setLine(i, { action: v as PurchaseLine['action'], skuId: v === 'vincular' ? l.skuId || hints[l.lineNo]?.[0]?.skuId || '' : '' })} style={{ width: 120, height: 36 }}>
                           <option value="vincular">Vincular</option>
                           <option value="criar">Criar novo</option>
                           <option value="ignorar">Ignorar</option>
-                        </Select>
+                        </Select>}
                       </td>
                       <td style={{ minWidth: 200 }}>
                         {l.action === 'vincular' ? (
@@ -145,14 +152,14 @@ export function ImportarPage() {
             </div>
             <div className="row between">
               <Button variant="ghost" onClick={() => setParsed(null)}>Rejeitar / cancelar</Button>
-              <Button variant="primary" size="lg" loading={busy} disabled={!!dup} onClick={async () => {
+              <Button variant="primary" size="lg" loading={busy} disabled={!lines.some((l) => l.action !== 'ignorar')} onClick={async () => {
                 const n = lines.filter((l) => l.action !== 'ignorar').length;
                 const r = await confirm({ title: 'Confirmar importação', message: `Gravar ${n} linha(s) e dar entrada no estoque? Esta ação gera movimentações rastreáveis.`, confirmLabel: 'Confirmar e dar entrada' });
                 if (!r) return;
                 setBusy(true);
                 try {
                   await confirmPurchase(operator!.id, parsed, withTaxes ? lines : lines.map((l) => ({ ...l, extraCents: 0 })), fileName, settings.targetMarginBp);
-                  toast('success', 'Nota importada e estoque atualizado.');
+                  toast('success', dup ? 'Itens que faltavam importados e estoque atualizado.' : 'Nota importada e estoque atualizado.');
                   setParsed(null);
                 } catch (e) {
                   fail(e);
@@ -178,7 +185,7 @@ export function ImportarPage() {
                     <td className="small">{fmtDateTime(d.importedAt)}</td>
                     <td><Badge>{d.source === 'xml_nfe' ? 'XML NF-e' : d.source === 'pdf_portal' ? 'PDF Portal NF-e' : d.source.toUpperCase()}</Badge></td>
                     <td className="small">{d.supplierName || '—'}</td>
-                    <td className="small">{d.number ? `${d.number}/${d.series}` : d.fileName}</td>
+                    <td className="small">{d.number ? `${d.number}/${d.series}` : d.fileName}{d.complementOf && <> <Badge>complemento</Badge></>}</td>
                     <td className="num">{d.lines.filter((l) => l.action !== 'ignorar').length}</td>
                     <td className="num">{formatBRL(d.totalCents)}</td>
                     <td><Button size="sm" onClick={() => setView(d)}>Detalhes</Button></td>
