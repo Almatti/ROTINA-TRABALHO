@@ -15,6 +15,7 @@ import { searchCatalog, useCatalog, useLookups } from '../app/hooks';
 import { newProduct, newSku, prepareImage, saveCategory, saveProduct, saveSupplier, setProductActive, storeImage } from '../services/products';
 import { linkedCost, linkedUnits, manualStockMovement } from '../services/stock';
 import { WebImageModal } from './WebImageModal';
+import { standardizeAllImages } from '../services/imageStandard';
 import { BulkFiscalPullModal, ProductFiscalPullModal } from './FiscalPull';
 import { ProductSheetImportModal } from './ProductSheetImport';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, NumberInput, Select, Switch, Tabs, Thumb } from '../ui/kit';
@@ -29,6 +30,19 @@ export function ProdutosPage() {
   const [editing, setEditing] = useState<{ productId?: string; code?: string } | null>(null);
   const [bulkFiscal, setBulkFiscal] = useState(false);
   const [sheetImport, setSheetImport] = useState(false);
+  const [stdProgress, setStdProgress] = useState<string>('');
+  const standardize = async () => {
+    const r = await confirm({ title: 'Padronizar fotos', message: 'Todas as fotos dos produtos ficam no mesmo padrão: quadradas, fundo branco, produto inteiro e centralizado, com a mesma margem (as bordas vazias são cortadas). As fotos novas já entram assim. Pode levar alguns segundos.', confirmLabel: 'Padronizar' });
+    if (!r) return;
+    try {
+      const res = await standardizeAllImages(operator!.id, (d, t) => setStdProgress(`${d}/${t}`));
+      toast('success', res.ok ? `${res.ok} foto(s) padronizada(s).${res.failed ? ` ${res.failed} não puderam ser lidas.` : ''}` : 'Todas as fotos já estavam padronizadas.');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setStdProgress('');
+    }
+  };
 
   useEffect(() => {
     if (routeParam.startsWith('novo:')) {
@@ -64,6 +78,9 @@ export function ProdutosPage() {
           <Tabs value={status} onChange={setStatus} items={[{ value: 'ativos', label: 'Ativos' }, { value: 'inativos', label: 'Inativos' }, { value: 'todos', label: 'Todos' }]} />
           <Button onClick={() => setSheetImport(true)} title="Cadastra produtos e variações a partir de uma planilha .xlsx">
             <Upload size={16} /> Importar planilha
+          </Button>
+          <Button onClick={standardize} loading={!!stdProgress} title="Deixa todas as fotos no mesmo padrão (quadradas, fundo branco, centralizadas)">
+            <ImagePlus size={16} /> {stdProgress ? `Padronizando ${stdProgress}` : 'Padronizar fotos'}
           </Button>
           <Button onClick={() => setBulkFiscal(true)} title="Preenche NCM, CEST e origem a partir das NF-e de compra">
             <FileText size={16} /> Puxar dados fiscais

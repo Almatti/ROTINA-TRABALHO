@@ -332,7 +332,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 /* ---------- Miniatura de produto ---------- */
 .thumb { width: 48px; height: 48px; border-radius: 14px; flex: none; overflow: hidden; display: grid; place-items: center; background: linear-gradient(135deg, var(--ice-200), var(--sky-300)); color: var(--navy-800); }
 [data-theme='dark'] .thumb { background: radial-gradient(120% 90% at 85% 0%, rgba(61, 123, 255, .45), transparent 60%), linear-gradient(135deg, #0a1a45, #0b2a6e); color: #8fb4ff; border: 1px solid rgba(61, 123, 255, .18); }
-.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb img { width: 100%; height: 100%; object-fit: contain; }
+/* Fotos padronizadas: sempre inteiras, centralizadas, em fundo branco com respiro igual */
+.thumb.has-img, [data-theme='dark'] .thumb.has-img { background: #fff; border: 1px solid var(--border); padding: 4px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.thumb.has-img img { min-width: 0; min-height: 0; }
 .thumb.lg { width: 96px; height: 96px; border-radius: 22px; }
 .thumb.xl { width: 140px; height: 140px; border-radius: 26px; }
 
@@ -347,7 +350,8 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--border-strong); }
 .tile.selected { border-color: var(--sky-300); box-shadow: var(--focus); }
 .tile .price { font-weight: 780; font-size: 17px; }
-.tile .thumb { width: 100%; height: 96px; border-radius: 14px; }
+.tile .thumb { width: 100%; height: 132px; border-radius: 14px; }
+.tile .thumb.has-img { padding: 8px; }
 .tile.inactive { opacity: .55; }
 .cart { position: sticky; top: calc(var(--topbar-h) + 12px); display: flex; flex-direction: column; max-height: calc(100vh - var(--topbar-h) - 36px); padding: 0; overflow: hidden; }
 .cart-head { padding: 18px 20px 12px; display: flex; align-items: center; gap: 10px; }
@@ -488,7 +492,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .overlay { padding: 8px; align-items: end; }
   .modal { max-height: calc(100vh - 16px); }
   .results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .tile .thumb { height: 74px; }
+  .tile .thumb { height: 104px; }
   .stat .value { font-size: 22px; }
   .total-big .v { font-size: 28px; }
   .hide-mobile { display: none !important; }

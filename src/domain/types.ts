@@ -165,6 +165,8 @@ export interface ImageAsset {
   mime: string;
   size: number;
   origin: string; // "upload local" — origem documentada
+  /** Foto já padronizada (quadrada, fundo branco, produto centralizado). */
+  standardized?: boolean;
   createdAt: ISODateTime;
 }
 

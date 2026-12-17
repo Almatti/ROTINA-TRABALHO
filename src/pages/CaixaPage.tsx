@@ -6,7 +6,7 @@ import { db } from '../data/db';
 import type { CashMovementKind } from '../domain/types';
 import { DENOMINATIONS, countDenominations, summarizeCash } from '../domain/cash';
 import { formatBRL } from '../domain/money';
-import { fmtDateTime, fmtDateTimeSec } from '../domain/dates';
+import { addDays, dayEndISO, dayStartISO, fmtDate, fmtDateTime, fmtDateTimeSec, localDay } from '../domain/dates';
 import { useApp } from '../app/context';
 import { CASH_KIND_LABEL, closeCash, manualCashMovement, openCash, suggestedOpening } from '../services/cash';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, Stat, Tabs, cx } from '../ui/kit';
@@ -15,14 +15,14 @@ const KIND_LABEL_PT: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'Pix'
 
 export function CaixaPage() {
   const { session, settings, operators } = useApp();
-  const [tab, setTab] = useState<'atual' | 'historico'>('atual');
+  const [tab, setTab] = useState<'atual' | 'liquido' | 'historico'>('atual');
   return (
     <>
       <div className="row between">
-        <Tabs value={tab} onChange={setTab} items={[{ value: 'atual', label: 'Caixa atual' }, { value: 'historico', label: 'Fechamentos anteriores' }]} />
+        <Tabs value={tab} onChange={setTab} items={[{ value: 'atual', label: 'Caixa atual' }, { value: 'liquido', label: 'Líquido das maquininhas' }, { value: 'historico', label: 'Fechamentos anteriores' }]} />
         <span className="small muted">Terminal: <b>{settings.terminalName}</b></span>
       </div>
-      {tab === 'atual' ? session ? <OpenSession /> : <OpenForm /> : <ClosedHistory operators={operators} />}
+      {tab === 'atual' ? session ? <OpenSession /> : <OpenForm /> : tab === 'liquido' ? <NetReceived /> : <ClosedHistory operators={operators} />}
     </>
   );
 }
@@ -106,14 +106,18 @@ function OpenSession() {
   const opName = (id: string) => operators.find((o) => o.id === id)?.name ?? '—';
   const sorted = [...movements].sort((a, b) => b.at.localeCompare(a.at));
   const nonCash = Object.entries(summary.byMethodKind).filter(([k]) => k !== 'dinheiro');
+  const sales = useLiveQuery(() => db.sales.where('sessionId').equals(session!.id).toArray(), [session!.id]) ?? [];
+  const done = sales.filter((x) => x.status === 'concluida');
+  const soldCents = done.reduce((a, x) => a + x.totalCents, 0);
+  const canceled = sales.length - done.length;
 
   return (
     <>
       <div className="grid cols-4 keep-2">
+        <Stat label="Total vendido" value={formatBRL(soldCents)} icon={<Receipt size={18} />} tone="ok" hint={`${done.length} venda(s)${done.length ? ` · ticket médio ${formatBRL(Math.round(soldCents / done.length))}` : ''}${canceled ? ` · ${canceled} cancelada(s)` : ''} · todas as formas`} />
         <Stat label="Dinheiro esperado na gaveta" value={formatBRL(summary.expectedCents)} icon={<Banknote size={18} />} hint="Somente espécie" />
-        <Stat label="Abertura" value={formatBRL(summary.openingCents)} hint={`${opName(session!.operatorId)} · ${fmtDateTime(session!.openedAt)}`} />
         <Stat label="Vendas em dinheiro" value={formatBRL(summary.cashSalesCents)} hint={summary.fiadoCashCents ? `+ ${formatBRL(summary.fiadoCashCents)} de fiado recebido` : undefined} />
-        <Stat label="Sangrias" value={formatBRL(summary.withdrawalsCents)} hint={summary.reinforcementsCents ? `Reforços: ${formatBRL(summary.reinforcementsCents)}` : undefined} />
+        <Stat label="Abertura" value={formatBRL(summary.openingCents)} hint={`${opName(session!.operatorId)} · ${fmtDateTime(session!.openedAt)}${summary.withdrawalsCents ? ` · sangrias ${formatBRL(summary.withdrawalsCents)}` : ''}`} />
       </div>
       <div className="grid cols-2">
         <Card title="Ações do caixa">
@@ -402,5 +406,126 @@ function ClosedHistory({ operators }: { operators: { id: string; name: string }[
         </div>
       )}
     </Card>
+  );
+}
+
+// ---------- Líquido das maquininhas ----------
+type NetPeriod = 'sessao' | 'hoje' | '7d' | 'mes' | 'custom';
+
+function NetReceived() {
+  const { session } = useApp();
+  const today = localDay();
+  const [period, setPeriod] = useState<NetPeriod>(session ? 'sessao' : 'hoje');
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const range = useMemo((): [string, string] => {
+    if (period === 'hoje') return [today, today];
+    if (period === '7d') return [addDays(today, -6), today];
+    if (period === 'mes') return [today.slice(0, 8) + '01', today];
+    return [from <= to ? from : to, from <= to ? to : from];
+  }, [period, today, from, to]);
+  const payments =
+    useLiveQuery(async () => {
+      const list = period === 'sessao' && session
+        ? await db.payments.where('sessionId').equals(session.id).toArray()
+        : await db.payments.where('createdAt').between(dayStartISO(range[0]), dayEndISO(range[1]), true, true).toArray();
+      return list.filter((p) => p.status === 'ativo' && p.kind !== 'haver' && p.amountCents > 0);
+    }, [period, session?.id, range[0], range[1]]) ?? [];
+
+  const net = (p: (typeof payments)[number]) => p.actualNetCents ?? (p.netCents || p.feeCents ? p.netCents : p.amountCents);
+  const fee = (p: (typeof payments)[number]) => p.amountCents - net(p);
+  const groups = new Map<string, { label: string; acquirer: string; count: number; gross: number; fee: number; net: number; real: number }>();
+  for (const p of payments) {
+    const parcel = p.installments > 1 ? ` ${p.installments}x` : '';
+    const key = `${p.methodName}${parcel}|${p.acquirerName}`;
+    const g = groups.get(key) ?? { label: p.methodName + parcel, acquirer: p.acquirerName || (p.physicalCash ? 'Gaveta' : '—'), count: 0, gross: 0, fee: 0, net: 0, real: 0 };
+    g.count++;
+    g.gross += p.amountCents;
+    g.fee += fee(p);
+    g.net += net(p);
+    if (p.actualNetCents != null) g.real++;
+    groups.set(key, g);
+  }
+  const rows = [...groups.values()].sort((a, b) => b.gross - a.gross);
+  const tot = rows.reduce((a, r) => ({ gross: a.gross + r.gross, fee: a.fee + r.fee, net: a.net + r.net }), { gross: 0, fee: 0, net: 0 });
+  const bySettle = new Map<string, number>();
+  for (const p of payments) if (!p.physicalCash && p.expectedSettlement) bySettle.set(p.expectedSettlement, (bySettle.get(p.expectedSettlement) ?? 0) + net(p));
+  const settle = [...bySettle.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(2).replace('.', ',')}%` : '—');
+
+  return (
+    <>
+      <Card>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          {(session ? [['sessao', 'Caixa atual']] : []).concat([['hoje', 'Hoje'], ['7d', 'Últimos 7 dias'], ['mes', 'Este mês'], ['custom', 'Período']]).map(([v, l]) => (
+            <button key={v} className={cx('chip', period === v && 'active')} onClick={() => setPeriod(v as NetPeriod)}>{l}</button>
+          ))}
+          {period === 'custom' && (
+            <>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 160 }} />
+              <span className="small muted">até</span>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 160 }} />
+            </>
+          )}
+        </div>
+      </Card>
+      <div className="grid cols-3 keep-2">
+        <Stat label="Recebido (bruto)" value={formatBRL(tot.gross)} hint={`${payments.length} pagamento(s), todas as formas`} />
+        <Stat label="Taxas das maquininhas" value={`− ${formatBRL(tot.fee)}`} tone={tot.fee ? 'warn' : undefined} hint={`${pct(tot.fee, tot.gross)} do bruto`} />
+        <Stat label="Líquido (fica pra você)" value={formatBRL(tot.net)} tone="ok" icon={<Calculator size={18} />} hint="Bruto − taxas" />
+      </div>
+      <Card title="Por forma de pagamento e maquininha" sub="Taxas calculadas pelas tabelas cadastradas em Configurações → Maquininhas e taxas. Onde você informou o valor real recebido (Histórico → venda → Informar), vale o real.">
+        {rows.length === 0 ? (
+          <Empty title="Nenhum recebimento no período" />
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Forma</th>
+                  <th>Maquininha / destino</th>
+                  <th className="num">Qtd.</th>
+                  <th className="num">Bruto</th>
+                  <th className="num">Taxa</th>
+                  <th className="num">%</th>
+                  <th className="num">Líquido</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.label + r.acquirer}>
+                    <td className="strong">{r.label}</td>
+                    <td className="small">{r.acquirer}{r.real > 0 && <> <Badge tone="ok">{r.real === r.count ? 'valor real' : `${r.real} real`}</Badge></>}</td>
+                    <td className="num">{r.count}</td>
+                    <td className="num">{formatBRL(r.gross)}</td>
+                    <td className="num">{r.fee ? `− ${formatBRL(r.fee)}` : '—'}</td>
+                    <td className="num small muted">{r.fee ? pct(r.fee, r.gross) : '—'}</td>
+                    <td className="num strong">{formatBRL(r.net)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={3}>Total</td>
+                  <td className="num">{formatBRL(tot.gross)}</td>
+                  <td className="num">{tot.fee ? `− ${formatBRL(tot.fee)}` : '—'}</td>
+                  <td className="num">{pct(tot.fee, tot.gross)}</td>
+                  <td className="num">{formatBRL(tot.net)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Card>
+      {settle.length > 0 && (
+        <Card title="Previsão de cair na conta" sub="Líquido de cartões/Pix por data prevista de recebimento (prazo da tabela da maquininha)">
+          <dl className="kv">
+            {settle.map(([d, v]) => (
+              <Fragment key={d}><dt>{fmtDate(d)}{d <= today ? ' (já deve ter caído)' : ''}</dt><dd>{formatBRL(v)}</dd></Fragment>
+            ))}
+          </dl>
+        </Card>
+      )}
+    </>
   );
 }

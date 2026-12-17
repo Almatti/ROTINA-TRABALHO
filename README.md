@@ -227,3 +227,12 @@ UF e regime tributário, credenciamento NFC-e na SEFAZ, certificado digital (A1 
 ## Comprovante de venda (cupom não fiscal)
 
 O botão **Imprimir comprovante** (ao concluir a venda e em **Histórico → venda**) imprime só o cupom, em formato de bobina 80 mm: dados da empresa (Configurações), nº da venda, data, operador, itens com quantidade × valor unitário, promoções/descontos, total, formas de pagamento, valor recebido, troco e fiado. Traz a indicação "CUPOM NÃO FISCAL – não é documento fiscal".
+
+## Caixa: total vendido e líquido das maquininhas
+
+- **Caixa atual** mostra o card **Total vendido** (todas as formas de pagamento, nº de vendas e ticket médio) além do dinheiro esperado na gaveta.
+- A aba **Líquido das maquininhas** soma, por forma de pagamento e maquininha, o valor bruto, a taxa e o líquido (caixa atual, hoje, 7 dias, mês ou período) e a previsão de quando cada valor cai na conta. As taxas vêm das tabelas em Configurações → Maquininhas e taxas; quando o valor real recebido é informado no Histórico, vale o real.
+
+## Fotos padronizadas
+
+Toda foto nova é padronizada: as bordas vazias são cortadas e o produto fica inteiro, centralizado, num quadrado branco de 600×600 com a mesma margem. Para as fotos já cadastradas, use **Produtos → Padronizar fotos** (uma vez).

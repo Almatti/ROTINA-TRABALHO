@@ -252,7 +252,7 @@ export function Thumb({ imageId, size, alt }: { imageId?: string; size?: 'lg' | 
   const img = useLiveQuery(async () => (imageId ? await db.images.get(imageId) : undefined), [imageId]);
   const url = useMemo(() => (img?.blob ? URL.createObjectURL(img.blob) : ''), [img]);
   useEffect(() => () => (url ? URL.revokeObjectURL(url) : undefined), [url]);
-  return <div className={cx('thumb', size)}>{url ? <img src={url} alt={alt ?? ''} /> : <Package size={size ? 34 : 20} strokeWidth={1.6} />}</div>;
+  return <div className={cx('thumb', size, url && 'has-img')}>{url ? <img src={url} alt={alt ?? ''} /> : <Package size={size ? 34 : 20} strokeWidth={1.6} />}</div>;
 }
 
 export function Initials({ name, sm }: { name: string; sm?: boolean }) {

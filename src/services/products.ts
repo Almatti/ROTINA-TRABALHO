@@ -4,6 +4,7 @@ import type { Category, FiscalData, ImageAsset, Product, Sku, Supplier } from '.
 import { nowISO } from '../domain/dates';
 import { audit, BusinessError } from './core';
 import { linkedCost, syncLinkedCosts } from './stock';
+import { standardizeImage } from './imageStandard';
 
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
@@ -53,7 +54,7 @@ export function newSku(productId: string, variantName = ''): Sku {
   };
 }
 
-/** Reduz/normaliza a imagem (máx. 800px) para economizar espaço local. */
+/** Reduz e padroniza a foto (600×600, fundo branco, produto centralizado). */
 export async function prepareImage(file: File): Promise<Blob> {
   if (!IMAGE_TYPES.includes(file.type)) throw new BusinessError('Formato de imagem não suportado. Use JPG, PNG, WEBP ou GIF.');
   if (file.size > MAX_IMAGE_BYTES * 4) throw new BusinessError('Imagem muito grande (máximo 12 MB antes da compressão).');
@@ -61,19 +62,14 @@ export async function prepareImage(file: File): Promise<Blob> {
     if (file.size > MAX_IMAGE_BYTES) throw new BusinessError('Imagem muito grande (máximo 3 MB).');
     return file;
   }
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 800 / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bmp.width * scale);
-  canvas.height = Math.round(bmp.height * scale);
-  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  const blob: Blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Falha ao processar imagem'))), 'image/webp', 0.85));
+  // Padroniza: recorta bordas vazias e centraliza num quadrado branco de 600px.
+  const blob = await standardizeImage(file);
   if (blob.size > MAX_IMAGE_BYTES) throw new BusinessError('Imagem muito grande mesmo após compressão.');
   return blob;
 }
 
 export async function storeImage(blob: Blob): Promise<string> {
-  const img: ImageAsset = { id: uid(), blob, mime: blob.type || 'image/webp', size: blob.size, origin: 'upload local', createdAt: nowISO() };
+  const img: ImageAsset = { id: uid(), blob, mime: blob.type || 'image/webp', size: blob.size, origin: 'upload local', createdAt: nowISO(), standardized: blob.type !== 'image/gif' };
   await db.images.add(img);
   return img.id;
 }
