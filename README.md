@@ -150,6 +150,10 @@ Toda exclusão pede o PIN do administrador e um motivo. O motivo fica registrado
   - "Zerar": leva o saldo a zero com uma correção, e o histórico fica;
   - as movimentações de venda e de conta de cliente saem excluindo a venda ou o lançamento de origem.
 
+## Importar produtos de planilha
+
+Produtos → **Importar planilha** aceita um .xlsx com a aba **Produtos** e a aba **Variações** (uma linha por variação, ligada ao produto pelo nome). Mostra a prévia antes de gravar e cria as categorias que faltarem. Códigos ou códigos de barras repetidos ficam só na primeira variação, com aviso. Você escolhe se o estoque da planilha entra (só positivos, todos ou nenhum); o saldo entra como ajuste "Saldo inicial (importação de planilha)". Produtos com o mesmo nome de um já cadastrado são ignorados, então reimportar não duplica. Dados fiscais não vêm da planilha e ficam pendentes.
+
 ## Nuvem (Supabase)
 
 - **Onde fica:** no projeto Supabase **"Almatti's Project"**, numa área própria chamada **`pdv`**. O PDV não lê nem grava nenhuma tabela do sistema de pedidos (`public`), e não há funções do PDV fora de `pdv`.

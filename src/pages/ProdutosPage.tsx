@@ -16,6 +16,7 @@ import { newProduct, newSku, prepareImage, saveCategory, saveProduct, saveSuppli
 import { manualStockMovement } from '../services/stock';
 import { WebImageModal } from './WebImageModal';
 import { BulkFiscalPullModal, ProductFiscalPullModal } from './FiscalPull';
+import { ProductSheetImportModal } from './ProductSheetImport';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, NumberInput, Select, Switch, Tabs, Thumb } from '../ui/kit';
 
 export function ProdutosPage() {
@@ -27,6 +28,7 @@ export function ProdutosPage() {
   const [status, setStatus] = useState<'ativos' | 'inativos' | 'todos'>('ativos');
   const [editing, setEditing] = useState<{ productId?: string; code?: string } | null>(null);
   const [bulkFiscal, setBulkFiscal] = useState(false);
+  const [sheetImport, setSheetImport] = useState(false);
 
   useEffect(() => {
     if (routeParam.startsWith('novo:')) {
@@ -60,6 +62,9 @@ export function ProdutosPage() {
             ))}
           </Select>
           <Tabs value={status} onChange={setStatus} items={[{ value: 'ativos', label: 'Ativos' }, { value: 'inativos', label: 'Inativos' }, { value: 'todos', label: 'Todos' }]} />
+          <Button onClick={() => setSheetImport(true)} title="Cadastra produtos e variações a partir de uma planilha .xlsx">
+            <Upload size={16} /> Importar planilha
+          </Button>
           <Button onClick={() => setBulkFiscal(true)} title="Preenche NCM, CEST e origem a partir das NF-e de compra">
             <FileText size={16} /> Puxar dados fiscais
           </Button>
@@ -148,6 +153,7 @@ export function ProdutosPage() {
         )}
       </Card>
       {bulkFiscal && <BulkFiscalPullModal onClose={() => setBulkFiscal(false)} />}
+      {sheetImport && <ProductSheetImportModal onClose={() => setSheetImport(false)} />}
       {editing && <ProductEditor productId={editing.productId} initialCode={editing.code} onClose={() => setEditing(null)} />}
     </>
   );
