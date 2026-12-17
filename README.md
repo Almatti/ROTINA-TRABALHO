@@ -2,7 +2,7 @@
 
 PDV (ponto de venda) para varejo brasileiro: React + TypeScript (strict) + Vite, com dados em **IndexedDB** (Dexie) no próprio navegador.
 
-> **Situação desta etapa:** local-first. **Nenhum serviço externo está conectado**: nada de Supabase, GitHub ou Vercel, e não há NFC-e.
+> **Situação atual:** o banco principal é a nuvem (Supabase, área `pdv`). O sistema só abre depois de entrar com a conta e abrir a loja da nuvem. Não há NFC-e.
 > O comprovante impresso é **sem valor fiscal**. Os dados ficam somente no navegador e no dispositivo em que foram criados.
 
 ## Como rodar
@@ -33,7 +33,7 @@ O PDV pode ser instalado como aplicativo e abre mesmo sem internet (os dados já
 - **Android (Chrome):** menu ⋮ → “Instalar app” ou “Adicionar à tela inicial”.
 - **iPhone/iPad (Safari):** botão Compartilhar → “Adicionar à Tela de Início”.
 
-Cada aparelho instalado tem os **próprios dados** (não sincroniza até a etapa do Supabase). Faça backup em Configurações → Backup.
+Todos os aparelhos usam a mesma loja na nuvem. O navegador guarda só uma cópia de trabalho para o caixa vender sem internet; o que for feito offline é enviado quando a conexão volta.
 Atualizações publicadas chegam sozinhas na próxima vez que o app abrir com internet.
 
 ## Módulos
@@ -166,9 +166,10 @@ Toda exclusão pede o PIN do administrador e um motivo. O motivo fica registrado
   - o estoque é recalculado pelas movimentações, para que dois caixas vendendo ao mesmo tempo não sobrescrevam o saldo um do outro.
 - **Não sincroniza:** vendas em espera (carrinho), operador logado, nome do terminal e tentativas de senha. Cada aparelho tem os seus.
 - **Primeiro uso:**
-  1. No aparelho principal: Configurações → Integrações → entrar → "Criar a loja na nuvem com os dados deste aparelho".
-  2. Nos outros aparelhos: na tela inicial, "Já uso o PDV em outro aparelho", ou em Integrações → "Usar neste aparelho". Os dados daquele aparelho são substituídos pelos da nuvem.
-- **Pré-requisito no painel do Supabase:** em Project Settings → Data API → Exposed schemas, adicione `pdv`.
+  1. Ao abrir o sistema, a tela "Entrar no PDV" pede a conta. Um aparelho que já tinha dados mostra "Enviar os dados deste aparelho para a nuvem (nova loja)"; sem loja nenhuma, "Criar a loja".
+  2. Em qualquer outro aparelho: entrar com a mesma conta → "Abrir esta loja".
+  3. O topo da tela mostra "Nuvem: salvo", "enviando N" ou "atenção" (clique para ver em Configurações → Integrações).
+- **Painel do Supabase:** o schema `pdv` já está exposto em Data API.
 - **Limitação:** dois aparelhos vendendo **sem internet** ao mesmo tempo podem gerar o mesmo número de venda. Os valores e o estoque ficam certos; só a numeração se repete.
 
 ## Backup

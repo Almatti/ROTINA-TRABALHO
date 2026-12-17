@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { DatabaseZap, Lock, Sparkles } from 'lucide-react';
 import { db } from '../data/db';
@@ -12,7 +12,8 @@ import { storageErrorMessage } from '../services/core';
 import { ensureSystemData } from '../services/system';
 import { Alert, Button, Field, Initials, Input, Switch } from '../ui/kit';
 import { PdvPage } from '../pages/pdv/PdvPage';
-import { CloudPanel } from '../pages/CloudPanel';
+import { CloudGate } from '../pages/CloudGate';
+import { getSyncStatus, subscribeSync } from '../sync/engine';
 import { CaixaPage } from '../pages/CaixaPage';
 import { ProdutosPage } from '../pages/ProdutosPage';
 import { EstoquePage } from '../pages/EstoquePage';
@@ -34,6 +35,7 @@ export function App() {
     requestPersistence().catch(() => undefined);
   }, []);
   const operatorsCount = useLiveQuery(() => db.operators.count(), []);
+  const sync = useSyncExternalStore(subscribeSync, getSyncStatus);
   if (dbError)
     return (
       <div className="welcome">
@@ -44,7 +46,9 @@ export function App() {
         </div>
       </div>
     );
-  if (operatorsCount === undefined) return <div className="loading-screen"><div className="spinner" /></div>;
+  if (operatorsCount === undefined || !sync.loaded) return <div className="loading-screen"><div className="spinner" /></div>;
+  // O banco principal é a nuvem: sem loja na nuvem, o sistema não abre.
+  if (!sync.connected) return <CloudGate hasLocal={operatorsCount > 0} renderSetup={(done) => <Welcome onDone={done} />} />;
   if (operatorsCount === 0) return <Welcome />;
   return (
     <AppProvider>
@@ -53,7 +57,7 @@ export function App() {
   );
 }
 
-function Welcome() {
+function Welcome({ onDone }: { onDone?: () => Promise<void> }) {
   const [storeName, setStoreName] = useState('');
   const [adminName, setAdminName] = useState('');
   const [pin, setPin] = useState('');
@@ -61,16 +65,6 @@ function Welcome() {
   const [history, setHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [cloud, setCloud] = useState(false);
-  if (cloud)
-    return (
-      <div className="welcome">
-        <div className="stack lg" style={{ maxWidth: 720, width: '100%' }}>
-          <CloudPanel mode="welcome" canManage ask={async (title, message) => window.confirm(`${title}\n\n${message}`)} notify={() => undefined} onJoined={() => location.reload()} />
-          <Button variant="ghost" onClick={() => setCloud(false)}>Voltar e configurar este aparelho do zero</Button>
-        </div>
-      </div>
-    );
   return (
     <div className="welcome">
       <div className="card stack lg">
@@ -79,12 +73,12 @@ function Welcome() {
             <div className="brand-logo">P</div>
             <div>
               <h1 style={{ fontSize: 26 }}>Bem-vinda ao PDV</h1>
-              <p className="muted">Configuração inicial – tudo fica salvo neste navegador.</p>
+              <p className="muted">Configuração inicial – os dados ficam salvos na nuvem.</p>
             </div>
           </div>
         </div>
         <Alert tone="info" icon={<DatabaseZap size={18} />}>
-          O PDV grava neste aparelho e funciona sem internet. Para ter os mesmos dados em vários aparelhos, ligue a nuvem depois em Configurações → Integrações; se a loja já está na nuvem, use o botão "Já uso o PDV em outro aparelho" abaixo.</Alert>
+          A loja fica guardada na nuvem e abre em qualquer aparelho com a sua conta. Se a internet cair, o caixa continua vendendo e envia tudo quando voltar.</Alert>
         <div className="grid cols-2">
           <Field label="Nome da loja">
             <Input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Minha Loja" autoFocus />
@@ -108,6 +102,7 @@ function Welcome() {
             setBusy(true);
             try {
               await initialize({ storeName, adminName, pin, demo, demoHistory: demo && history });
+              if (onDone) await onDone();
             } catch (e) {
               setErr(storageErrorMessage(e));
               setBusy(false);
@@ -116,7 +111,6 @@ function Welcome() {
         >
           <Sparkles size={18} /> Começar
         </Button>
-        <Button variant="ghost" onClick={() => setCloud(true)}>Já uso o PDV em outro aparelho (baixar da nuvem)</Button>
       </div>
     </div>
   );

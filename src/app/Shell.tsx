@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Cloud, CloudOff } from 'lucide-react';
+import { getSyncStatus, subscribeSync } from '../sync/engine';
 import {
   BarChart3,
   Boxes,
@@ -47,6 +49,18 @@ function Clock() {
       <span className="time">{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
       <span className="date">{fmtLongDate(now)}</span>
     </div>
+  );
+}
+
+function CloudPill({ onClick }: { onClick: () => void }) {
+  const st = useSyncExternalStore(subscribeSync, getSyncStatus);
+  const bad = !!st.error;
+  const label = bad ? 'Nuvem: atenção' : st.pending ? `Nuvem: enviando ${st.pending}` : 'Nuvem: salvo';
+  return (
+    <button className={cx('pill-status', bad ? 'closed' : 'open')} onClick={onClick} title={st.error || `Loja na nuvem: ${st.storeName}`}>
+      {bad ? <CloudOff size={16} /> : <Cloud size={16} />}
+      <span className="hide-mobile">{label}</span>
+    </button>
   );
 }
 
@@ -112,6 +126,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="hide-mobile">{session ? `Caixa aberto` : 'Caixa fechado'}</span>
             <span className="only-mobile">{session ? 'Aberto' : 'Fechado'}</span>
           </button>
+          <CloudPill onClick={() => go('config')} />
           <Clock />
           <Button variant="ghost" icon onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Alternar tema claro/escuro" title="Alternar tema">
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}

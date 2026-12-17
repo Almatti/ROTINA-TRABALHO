@@ -134,7 +134,6 @@ export function CloudPanel({ mode, ask, notify, canManage, onJoined }: CloudPane
             {!email && <Alert tone="warn">Sessão da nuvem encerrada neste aparelho. Entre novamente para continuar sincronizando (o PDV segue funcionando normalmente).</Alert>}
             <div className="row">
               <Button variant="primary" loading={busy === 'sync' || st.syncing} onClick={doSync}><RefreshCw size={16} /> Sincronizar agora</Button>
-              {canManage && <Button variant="ghost" onClick={doDisconnect}><CloudOff size={16} /> Desligar este aparelho</Button>}
             </div>
           </>
         ) : (

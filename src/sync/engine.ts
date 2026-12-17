@@ -43,6 +43,8 @@ export interface SyncStatus {
   lastSyncAt: string;
   pending: number;
   error: string;
+  /** true depois que o estado da nuvem deste aparelho foi lido (evita piscar a tela de entrada). */
+  loaded: boolean;
 }
 
 const SYNCED_TABLES = TABLE_NAMES.filter(isSyncedTable) as TableName[];
@@ -57,7 +59,7 @@ async function getState<T>(key: string, def: T): Promise<T> {
 const setState = (key: string, value: unknown) => sdb().state.put({ key, value });
 
 // ---------- Estado / avisos para a interface ----------
-let status: SyncStatus = { connected: false, storeId: '', storeName: '', syncing: false, lastSyncAt: '', pending: 0, error: '' };
+let status: SyncStatus = { connected: false, storeId: '', storeName: '', syncing: false, lastSyncAt: '', pending: 0, error: '', loaded: false };
 const subs = new Set<() => void>();
 export function getSyncStatus() {
   return status;
@@ -79,6 +81,7 @@ export async function refreshStatus() {
     lastSyncAt: await getState('lastSyncAt', ''),
     pending: await sdb().outbox.count(),
     error: await getState('lastError', ''),
+    loaded: true,
   });
   setTracking(db.name, !!storeId);
   return status;
