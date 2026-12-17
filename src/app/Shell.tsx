@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Cloud, CloudOff, Users } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Cloud, CloudOff, PanelLeftClose, PanelLeftOpen, Users } from 'lucide-react';
 import { getSyncStatus, subscribeSync } from '../sync/engine';
 import { getSessionEmail, signOut, subscribeSession } from '../sync/supabase';
 import {
@@ -70,6 +71,16 @@ export function Shell({ children }: { children: ReactNode }) {
   const current = NAV.find((n) => n.route === route);
   let lastGroup = '';
   const cloudEmail = useSyncExternalStore(subscribeSession, getSessionEmail);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('pdv.sidebar') === 'recolhido');
+  const toggleSidebar = () => {
+    const v = !collapsed;
+    setCollapsed(v);
+    try {
+      localStorage.setItem('pdv.sidebar', v ? 'recolhido' : 'aberto');
+    } catch {
+      /* ignora */
+    }
+  };
   const [menu, setMenu] = useState<'' | 'side' | 'top'>('');
   useEffect(() => {
     if (!menu) return;
@@ -109,7 +120,7 @@ export function Shell({ children }: { children: ReactNode }) {
     if (ok) await setSessionOperator('');
   };
   return (
-    <div className="shell">
+    <div className={cx('shell', collapsed && 'collapsed')}>
       <aside className="sidebar" aria-label="Menu principal">
         <div className="brand">
           <div className="brand-logo">P</div>
@@ -137,7 +148,7 @@ export function Shell({ children }: { children: ReactNode }) {
           );
         })}
         <div className="sidebar-foot">
-          {profileMenu('side')}
+          {menu === 'side' && createPortal(profileMenu('side'), document.body)}
           <div className="who">
             <button className="profile-trigger" onClick={() => setMenu(menu === 'side' ? '' : 'side')} title="Perfil: trocar operador ou sair da conta" aria-label="Abrir menu do perfil" aria-expanded={menu === 'side'}>
               <Initials name={operator?.name ?? '?'} sm />
@@ -158,6 +169,9 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
       <div className="main">
         <header className="topbar">
+          <Button variant="ghost" icon className="sidebar-toggle" onClick={toggleSidebar} aria-label={collapsed ? 'Abrir menu lateral' : 'Recolher menu lateral'} title={collapsed ? 'Abrir menu lateral' : 'Recolher menu lateral'} aria-pressed={collapsed}>
+            {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+          </Button>
           <h1 className="ellipsis">{current?.label}</h1>
           <div className="spacer" />
           <button className={cx('pill-status', session ? 'open' : 'closed')} onClick={() => go('caixa')} title="Situação do caixa">
