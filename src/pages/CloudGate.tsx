@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Cloud, DownloadCloud, LogIn, LogOut, RefreshCw, Store, UploadCloud } from 'lucide-react';
 import { db } from '../data/db';
-import { connectAsNewStore, joinStore, type RemoteStore } from '../sync/engine';
+import { connectAsNewStore, getSyncStatus, joinStore, type RemoteStore } from '../sync/engine';
 import { createStore, currentEmail, myStores, signIn, signOut, supabaseRemote } from '../sync/supabase';
 import { startAutoSync } from '../sync/auto';
 import { Alert, Button, Field, Input } from '../ui/kit';
@@ -103,6 +103,9 @@ export function CloudGate({ hasLocal, renderSetup }: CloudGateProps) {
           </div>
         </div>
 
+        {getSyncStatus().connected && !email && (
+          <Alert tone="info">Este aparelho já está ligado à loja <b>{getSyncStatus().storeName}</b> na nuvem. Entre com a sua conta para continuar; nada do que está aqui é perdido.</Alert>
+        )}
         {err && <Alert tone="danger">{err}</Alert>}
 
         {email === null ? (

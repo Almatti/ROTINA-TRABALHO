@@ -1,6 +1,6 @@
 // Service worker do PDV: guarda o app no aparelho para abrir mesmo sem internet.
 // Os DADOS ficam no IndexedDB do navegador (não passam por aqui).
-const CACHE = 'pdv-app-v1';
+const CACHE = 'pdv-app-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

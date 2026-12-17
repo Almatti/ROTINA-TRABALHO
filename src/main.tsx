@@ -15,8 +15,22 @@ createRoot(document.getElementById('root')!).render(
 
 // Instalação como app e funcionamento sem internet (somente na versão publicada).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  // Quando sai uma versão nova, ela assume e a página recarrega sozinha (uma vez).
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        void reg.update();
+        setInterval(() => void reg.update(), 30 * 60_000);
+      })
+      .catch(() => undefined);
   });
 }
 

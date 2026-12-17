@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Cloud, CloudOff } from 'lucide-react';
 import { getSyncStatus, subscribeSync } from '../sync/engine';
+import { getSessionEmail, signOut, subscribeSession } from '../sync/supabase';
 import {
   BarChart3,
   Boxes,
@@ -68,6 +69,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const { route, go, settings, operator, session, theme, setTheme, confirm } = useApp();
   const current = NAV.find((n) => n.route === route);
   let lastGroup = '';
+  const cloudEmail = useSyncExternalStore(subscribeSession, getSessionEmail);
+  const cloudLogout = async () => {
+    const pending = getSyncStatus().pending;
+    const ok = await confirm({
+      title: 'Sair da conta da nuvem',
+      message: `Sair da conta ${cloudEmail ?? ''} neste aparelho? Para usar o sistema de novo, será preciso entrar com e-mail e senha.${pending ? ` Ainda há ${pending} alteração(ões) aguardando envio: elas são enviadas quando você entrar de novo.` : ''}`,
+    });
+    if (ok) await signOut();
+  };
   const logout = async () => {
     const ok = await confirm({ title: 'Trocar operador', message: 'Encerrar a identificação do operador neste terminal? O caixa continua aberto.' });
     if (ok) await setSessionOperator('');
@@ -115,6 +125,9 @@ export function Shell({ children }: { children: ReactNode }) {
               <LogOut size={16} />
             </button>
           </div>
+          <button className="btn ghost sm detail" style={{ color: '#bdd8e9', width: '100%', justifyContent: 'flex-start', marginTop: 6 }} onClick={cloudLogout} title={cloudEmail ? `Conta: ${cloudEmail}` : 'Conta da nuvem'}>
+            <CloudOff size={14} /> <span className="label">Sair da conta</span>
+          </button>
         </div>
       </aside>
       <div className="main">
@@ -127,6 +140,9 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="only-mobile">{session ? 'Aberto' : 'Fechado'}</span>
           </button>
           <CloudPill onClick={() => go('config')} />
+          <Button variant="ghost" size="sm" className="only-mobile" onClick={cloudLogout} aria-label="Sair da conta da nuvem" title="Sair da conta da nuvem">
+            <CloudOff size={16} />
+          </Button>
           <Clock />
           <Button variant="ghost" icon onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Alternar tema claro/escuro" title="Alternar tema">
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}

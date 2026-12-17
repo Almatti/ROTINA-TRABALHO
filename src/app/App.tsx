@@ -14,6 +14,7 @@ import { Alert, Button, Field, Initials, Input, Switch } from '../ui/kit';
 import { PdvPage } from '../pages/pdv/PdvPage';
 import { CloudGate } from '../pages/CloudGate';
 import { getSyncStatus, subscribeSync } from '../sync/engine';
+import { getSessionEmail, subscribeSession } from '../sync/supabase';
 import { CaixaPage } from '../pages/CaixaPage';
 import { ProdutosPage } from '../pages/ProdutosPage';
 import { EstoquePage } from '../pages/EstoquePage';
@@ -36,6 +37,7 @@ export function App() {
   }, []);
   const operatorsCount = useLiveQuery(() => db.operators.count(), []);
   const sync = useSyncExternalStore(subscribeSync, getSyncStatus);
+  const cloudEmail = useSyncExternalStore(subscribeSession, getSessionEmail);
   if (dbError)
     return (
       <div className="welcome">
@@ -46,9 +48,9 @@ export function App() {
         </div>
       </div>
     );
-  if (operatorsCount === undefined || !sync.loaded) return <div className="loading-screen"><div className="spinner" /></div>;
+  if (operatorsCount === undefined || !sync.loaded || cloudEmail === undefined) return <div className="loading-screen"><div className="spinner" /></div>;
   // O banco principal é a nuvem: sem loja na nuvem, o sistema não abre.
-  if (!sync.connected) return <CloudGate hasLocal={operatorsCount > 0} renderSetup={(done) => <Welcome onDone={done} />} />;
+  if (!sync.connected || !cloudEmail) return <CloudGate hasLocal={operatorsCount > 0} renderSetup={(done) => <Welcome onDone={done} />} />;
   if (operatorsCount === 0) return <Welcome />;
   return (
     <AppProvider>

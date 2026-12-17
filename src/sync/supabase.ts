@@ -84,3 +84,27 @@ export async function createStore(name: string): Promise<string> {
   if (!id) throw new Error('A nuvem não devolveu o código da loja.');
   return id;
 }
+
+// ---------- Sessão da conta (para a tela de entrada) ----------
+// undefined = ainda lendo; '' = sem conta; texto = e-mail da conta.
+let sessionEmail: string | undefined;
+const sessionSubs = new Set<() => void>();
+let watching = false;
+function setSessionEmail(e: string) {
+  if (e === sessionEmail) return;
+  sessionEmail = e;
+  sessionSubs.forEach((f) => f());
+}
+export function getSessionEmail() {
+  return sessionEmail;
+}
+export function subscribeSession(fn: () => void) {
+  sessionSubs.add(fn);
+  if (!watching) {
+    watching = true;
+    // A sessão fica guardada no aparelho: funciona também sem internet.
+    sb().auth.getSession().then(({ data }) => setSessionEmail(data.session?.user.email ?? ''), () => setSessionEmail(''));
+    sb().auth.onAuthStateChange((_ev, session) => setSessionEmail(session?.user.email ?? ''));
+  }
+  return () => void sessionSubs.delete(fn);
+}
