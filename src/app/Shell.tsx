@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Cloud, CloudOff } from 'lucide-react';
+import { Cloud, CloudOff, Users } from 'lucide-react';
 import { getSyncStatus, subscribeSync } from '../sync/engine';
 import { getSessionEmail, signOut, subscribeSession } from '../sync/supabase';
 import {
@@ -70,6 +70,32 @@ export function Shell({ children }: { children: ReactNode }) {
   const current = NAV.find((n) => n.route === route);
   let lastGroup = '';
   const cloudEmail = useSyncExternalStore(subscribeSession, getSessionEmail);
+  const [menu, setMenu] = useState<'' | 'side' | 'top'>('');
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('.profile-menu, .profile-trigger')) setMenu('');
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu('');
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menu]);
+  const profileMenu = (where: 'side' | 'top') =>
+    menu === where && (
+      <div className={cx('profile-menu', where)} role="menu">
+        <div className="pm-head">
+          <div className="strong ellipsis">{operator?.name}</div>
+          <div className="tiny muted ellipsis">{operator?.role === 'admin' ? 'Administrador' : 'Operador'} · {settings.terminalName}</div>
+          {cloudEmail && <div className="tiny muted ellipsis" title={cloudEmail}>Conta: {cloudEmail}</div>}
+        </div>
+        <button role="menuitem" onClick={() => { setMenu(''); void logout(); }}><Users size={16} /> Trocar operador</button>
+        <button role="menuitem" className="danger" onClick={() => { setMenu(''); void cloudLogout(); }}><CloudOff size={16} /> Sair da conta</button>
+      </div>
+    );
   const cloudLogout = async () => {
     const pending = getSyncStatus().pending;
     const ok = await confirm({
@@ -111,8 +137,11 @@ export function Shell({ children }: { children: ReactNode }) {
           );
         })}
         <div className="sidebar-foot">
+          {profileMenu('side')}
           <div className="who">
-            <Initials name={operator?.name ?? '?'} sm />
+            <button className="profile-trigger" onClick={() => setMenu(menu === 'side' ? '' : 'side')} title="Perfil: trocar operador ou sair da conta" aria-label="Abrir menu do perfil" aria-expanded={menu === 'side'}>
+              <Initials name={operator?.name ?? '?'} sm />
+            </button>
             <div className="detail grow" style={{ minWidth: 0 }}>
               <div className="strong ellipsis" style={{ color: '#fff' }}>
                 {operator?.name}
@@ -121,13 +150,10 @@ export function Shell({ children }: { children: ReactNode }) {
                 {operator?.role === 'admin' ? 'Administrador' : 'Operador'} · {settings.terminalName}
               </div>
             </div>
-            <button className="btn ghost icon sm detail" style={{ color: '#bdd8e9' }} onClick={logout} title="Trocar operador" aria-label="Trocar operador">
+            <button className="btn ghost icon sm detail profile-trigger" style={{ color: '#bdd8e9' }} onClick={() => setMenu(menu === 'side' ? '' : 'side')} title="Trocar operador ou sair da conta" aria-label="Abrir menu do perfil">
               <LogOut size={16} />
             </button>
           </div>
-          <button className="btn ghost sm detail" style={{ color: '#bdd8e9', width: '100%', justifyContent: 'flex-start', marginTop: 6 }} onClick={cloudLogout} title={cloudEmail ? `Conta: ${cloudEmail}` : 'Conta da nuvem'}>
-            <CloudOff size={14} /> <span className="label">Sair da conta</span>
-          </button>
         </div>
       </aside>
       <div className="main">
@@ -140,15 +166,15 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="only-mobile">{session ? 'Aberto' : 'Fechado'}</span>
           </button>
           <CloudPill onClick={() => go('config')} />
-          <Button variant="ghost" size="sm" className="only-mobile" onClick={cloudLogout} aria-label="Sair da conta da nuvem" title="Sair da conta da nuvem">
-            <CloudOff size={16} />
-          </Button>
           <Clock />
           <Button variant="ghost" icon onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Alternar tema claro/escuro" title="Alternar tema">
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </Button>
-          <span className="only-mobile" onClick={logout} role="button" aria-label="Trocar operador">
-            <Initials name={operator?.name ?? '?'} sm />
+          <span className="only-mobile" style={{ position: 'relative' }}>
+            <button className="profile-trigger" onClick={() => setMenu(menu === 'top' ? '' : 'top')} aria-label="Abrir menu do perfil" aria-expanded={menu === 'top'}>
+              <Initials name={operator?.name ?? '?'} sm />
+            </button>
+            {profileMenu('top')}
           </span>
         </header>
         <main className="content">{children}</main>

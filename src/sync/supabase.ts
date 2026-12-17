@@ -70,7 +70,14 @@ export async function signIn(email: string, password: string) {
   if (res.error) throw friendly(res.error);
 }
 export async function signOut() {
-  await sb().auth.signOut();
+  // Tenta encerrar a sessão também no servidor; sem internet, sai pelo menos neste aparelho.
+  try {
+    const { error } = await sb().auth.signOut();
+    if (!error) return;
+  } catch {
+    /* sem conexão */
+  }
+  await sb().auth.signOut({ scope: 'local' });
 }
 export async function currentEmail(): Promise<string> {
   const { data } = await sb().auth.getSession();

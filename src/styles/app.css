@@ -555,3 +555,14 @@ button.link {
   cursor: pointer;
   text-decoration: underline;
 }
+
+/* Menu do perfil (trocar operador / sair da conta) */
+.profile-trigger { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 999px; display: inline-flex; }
+.profile-trigger:focus-visible { outline: 2px solid var(--sky-300); outline-offset: 2px; }
+.profile-menu { position: absolute; z-index: 60; min-width: 230px; max-width: 280px; padding: 6px; border-radius: 16px; background: var(--surface-solid); border: 1px solid var(--border); box-shadow: 0 18px 40px rgba(2, 10, 32, .25); color: var(--text); }
+.profile-menu.side { left: 0; bottom: calc(100% + 8px); }
+.profile-menu.top { right: 0; top: calc(100% + 8px); }
+.profile-menu .pm-head { padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.profile-menu button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px; border: 0; background: none; border-radius: 10px; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
+.profile-menu button:hover { background: var(--surface-2); }
+.profile-menu button.danger { color: var(--danger); }
