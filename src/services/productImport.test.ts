@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, useTestDb } from '../data/db';
 import { initialize } from '../data/seed';
-import { applyProductImport, planProductImport } from './productImport';
+import { applyProductImport, planProductImport, summarizeCheck } from './productImport';
 import type { SheetData } from '../domain/xlsx';
 
 let adminId = '';
@@ -58,5 +58,26 @@ describe('importação de planilha de produtos', () => {
     const again = await planProductImport(sheets);
     expect(again.products.every((p) => p.exists)).toBe(true);
     expect((await applyProductImport(adminId, again, 'positivos')).products).toBe(0);
+  });
+
+  it('confere a planilha com o cadastro e adiciona variações que faltam', async () => {
+    await applyProductImport(adminId, await planProductImport(sheets), 'positivos');
+    let c = summarizeCheck(await planProductImport(sheets));
+    expect(c).toMatchObject({ productsFound: 3, productsMissing: 0, skusFound: 4, skusTotal: 4, missingSkus: 0 });
+    expect(c.diffs).toEqual([]);
+    expect(c.codeNotes.length).toBe(2); // 010A e o código de barras repetidos ficaram na "Lata"
+    expect(c.stockDiffs.length).toBe(2); // negativos começaram em 0
+    const lata = (await db.skus.toArray()).find((s) => s.variantName === 'Lata')!;
+    await db.skus.update(lata.id, { priceCents: 499 });
+    const zero = (await db.skus.toArray()).find((s) => s.variantName === 'Lata Zero')!;
+    await db.skus.delete(zero.id);
+    const plan = await planProductImport(sheets);
+    c = summarizeCheck(plan);
+    expect(c.missingSkus).toBe(1);
+    expect(c.diffs.some((d) => d.includes('preço cadastrado R$ 4,99'))).toBe(true);
+    const r = await applyProductImport(adminId, plan, 'positivos');
+    expect(r).toMatchObject({ products: 0, skus: 1 });
+    expect((await db.skus.toArray()).some((s) => s.variantName === 'Lata Zero')).toBe(true);
+    expect(summarizeCheck(await planProductImport(sheets)).missingSkus).toBe(0);
   });
 });

@@ -152,7 +152,7 @@ Toda exclusão pede o PIN do administrador e um motivo. O motivo fica registrado
 
 ## Importar produtos de planilha
 
-Produtos → **Importar planilha** aceita um .xlsx com a aba **Produtos** e a aba **Variações** (uma linha por variação, ligada ao produto pelo nome). Mostra a prévia antes de gravar e cria as categorias que faltarem. Códigos ou códigos de barras repetidos ficam só na primeira variação, com aviso. Você escolhe se o estoque da planilha entra (só positivos, todos ou nenhum); o saldo entra como ajuste "Saldo inicial (importação de planilha)". Produtos com o mesmo nome de um já cadastrado são ignorados, então reimportar não duplica. Dados fiscais não vêm da planilha e ficam pendentes.
+Produtos → **Importar planilha** aceita um .xlsx com a aba **Produtos** e a aba **Variações** (uma linha por variação, ligada ao produto pelo nome). Mostra a prévia antes de gravar e cria as categorias que faltarem. Códigos ou códigos de barras repetidos ficam só na primeira variação, com aviso. Você escolhe se o estoque da planilha entra (só positivos, todos ou nenhum); o saldo entra como ajuste "Saldo inicial (importação de planilha)". Produtos com o mesmo nome de um já cadastrado não são importados de novo. Ao escolher a planilha de novo, a tela mostra a **conferência**: quantos produtos e variações da planilha já estão cadastrados, as variações que faltam (estas são adicionadas ao importar) e as divergências de preço, custo, código e estoque mínimo (só informa; não altera o cadastro). Dados fiscais não vêm da planilha e ficam pendentes.
 
 ## Nuvem (Supabase)
 

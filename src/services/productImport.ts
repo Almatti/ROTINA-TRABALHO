@@ -28,8 +28,16 @@ export interface PlannedProduct {
   active: boolean;
   hasVariants: boolean;
   skus: PlannedSku[];
-  /** Já existe um produto com este nome no sistema: não será importado. */
+  /** Já existe um produto com este nome no sistema: não será importado de novo. */
   exists: boolean;
+  /** Produto existente: variações da planilha que não estão cadastradas (serão adicionadas). */
+  missing: PlannedSku[];
+  /** Produto existente: diferenças entre o cadastro e a planilha (só informa; nada é alterado). */
+  diffs: string[];
+  /** Produto existente: códigos repetidos na planilha que ficaram em outra variação (esperado). */
+  codeNotes: string[];
+  /** Produto existente: saldo diferente da planilha (normal depois de vendas/entradas). */
+  stockDiffs: string[];
 }
 export interface ImportPlan {
   products: PlannedProduct[];
@@ -73,9 +81,18 @@ export async function planProductImport(sheets: SheetData[]): Promise<ImportPlan
   if (!P || P.col('nome') < 0) throw new Error('Não achei a aba "Produtos" com a coluna "Nome".');
   const V = table(vSheet);
 
-  const existingNames = new Set((await db.products.toArray()).map((p) => key(p.name)));
+  const dbProducts = await db.products.toArray();
+  const dbSkus = await db.skus.toArray();
+  const existingId = new Map(dbProducts.map((p) => [key(p.name), p.id]));
+  const existingNames = new Set(existingId.keys());
   const usedCodes = new Set<string>();
-  for (const s of await db.skus.toArray()) for (const c of [s.internalCode, ...s.barcodes]) if (c) usedCodes.add(c.trim());
+  const codeOwner = new Map<string, Sku>();
+  for (const s of dbSkus)
+    for (const c of [s.internalCode, ...s.barcodes])
+      if (c) {
+        usedCodes.add(c.trim());
+        codeOwner.set(c.trim(), s);
+      }
 
   const byName = new Map<string, PlannedProduct & { code: string; row: string[] }>();
   const order: string[] = [];
@@ -106,6 +123,10 @@ export async function planProductImport(sheets: SheetData[]): Promise<ImportPlan
       hasVariants: false,
       skus: [],
       exists: existingNames.has(k),
+      missing: [],
+      diffs: [],
+      codeNotes: [],
+      stockDiffs: [],
     });
     order.push(k);
   }
@@ -123,7 +144,7 @@ export async function planProductImport(sheets: SheetData[]): Promise<ImportPlan
       let prod = byName.get(k);
       if (!prod) {
         warnings.push(`A variação "${clean(r[v.nome])}" é do produto "${pname}", que não está na aba Produtos; o produto foi criado só com o nome.`);
-        prod = { name: pname, code: '', row: [], brand: '', category: '', notes: '', active: true, hasVariants: false, skus: [], exists: existingNames.has(k) };
+        prod = { name: pname, code: '', row: [], brand: '', category: '', notes: '', active: true, hasVariants: false, skus: [], exists: existingNames.has(k), missing: [], diffs: [], codeNotes: [], stockDiffs: [] };
         byName.set(k, prod);
         order.push(k);
       }
@@ -166,11 +187,43 @@ export async function planProductImport(sheets: SheetData[]): Promise<ImportPlan
     });
   }
 
+  // Conferência dos produtos que já estão cadastrados.
+  const productName = new Map(dbProducts.map((p) => [p.id, p.name]));
+  const skuLabel = (s: Sku) => (productName.get(s.productId) ?? '?') + (s.variantName ? ` – ${s.variantName}` : '');
+  for (const k of order) {
+    const p = byName.get(k)!;
+    if (!p.exists) continue;
+    const pid = existingId.get(k)!;
+    const mine = dbSkus.filter((s) => s.productId === pid);
+    const byVar = new Map(mine.map((s) => [key(s.variantName), s]));
+    for (const ps of p.skus) {
+      const label = p.name + (ps.variantName ? ` – ${ps.variantName}` : '');
+      const d = byVar.get(key(ps.variantName)) ?? (p.skus.length === 1 && mine.length === 1 ? mine[0] : undefined);
+      if (!d) {
+        p.missing.push(ps);
+        continue;
+      }
+      if (d.priceCents !== ps.priceCents) p.diffs.push(`${label}: preço cadastrado R$ ${fmt(d.priceCents)}, planilha R$ ${fmt(ps.priceCents)}`);
+      if (d.costCents !== ps.costCents) p.diffs.push(`${label}: custo cadastrado R$ ${fmt(d.costCents)}, planilha R$ ${fmt(ps.costCents)}`);
+      for (const [code, has, what] of [[ps.internalCode, d.internalCode === ps.internalCode, 'código'], [ps.barcode, d.barcodes.includes(ps.barcode), 'código de barras']] as const) {
+        if (!code || has) continue;
+        const owner = codeOwner.get(code);
+        if (owner && owner.id !== d.id) p.codeNotes.push(`${label}: ${what} "${code}" da planilha está em "${skuLabel(owner)}" (código repetido na planilha)`);
+        else p.diffs.push(`${label}: ${what} "${code}" da planilha não está no cadastro`);
+      }
+      if (d.minStock !== ps.minStock) p.diffs.push(`${label}: estoque mínimo cadastrado ${d.minStock}, planilha ${ps.minStock}`);
+      if (d.stockQty !== ps.stock) p.stockDiffs.push(`${label}: saldo atual ${d.stockQty}, planilha ${ps.stock}`);
+    }
+    if (p.missing.length && mine.length === 1 && !mine[0].variantName) {
+      p.diffs.push(`${p.name}: está cadastrado sem variações, mas a planilha tem ${p.skus.length}; ajuste no cadastro do produto.`);
+      p.missing = [];
+    }
+  }
+
   // Códigos repetidos (na planilha ou já usados no sistema) ficam só na primeira variação.
   for (const k of order) {
     const p = byName.get(k)!;
-    if (p.exists) continue;
-    for (const s of p.skus) {
+    for (const s of p.exists ? p.missing : p.skus) {
       const label = p.name + (s.variantName ? ` – ${s.variantName}` : '');
       if (s.barcode && s.barcode.length < 8) {
         warnings.push(`${label}: código de barras "${s.barcode}" curto demais; foi deixado em branco.`);
@@ -196,7 +249,7 @@ export async function planProductImport(sheets: SheetData[]): Promise<ImportPlan
     return p;
   });
   const skipped = products.filter((p) => p.exists);
-  if (skipped.length) warnings.unshift(`${skipped.length} produto(s) já existem no sistema com o mesmo nome e não serão importados de novo: ${skipped.slice(0, 8).map((p) => p.name).join(', ')}${skipped.length > 8 ? '…' : ''}`);
+  if (skipped.length) warnings.unshift(`${skipped.length} produto(s) já estão cadastrados com o mesmo nome: não são importados de novo (só as variações que faltarem).`);
   return { products, warnings };
 }
 
@@ -204,6 +257,24 @@ export interface ImportResult {
   products: number;
   skus: number;
   stockMoves: number;
+}
+
+export function summarizeCheck(plan: ImportPlan) {
+  const existing = plan.products.filter((p) => p.exists);
+  const skusTotal = plan.products.reduce((a, p) => a + p.skus.length, 0);
+  const skusFound = existing.reduce((a, p) => a + p.skus.length - p.missing.length, 0);
+  const missingSkus = existing.reduce((a, p) => a + p.missing.length, 0);
+  return {
+    productsTotal: plan.products.length,
+    productsFound: existing.length,
+    productsMissing: plan.products.length - existing.length,
+    skusTotal,
+    skusFound,
+    missingSkus,
+    diffs: existing.flatMap((p) => p.diffs),
+    codeNotes: existing.flatMap((p) => p.codeNotes),
+    stockDiffs: existing.flatMap((p) => p.stockDiffs),
+  };
 }
 
 /** Grava o plano: cria categorias, produtos, variações e (opcionalmente) o saldo inicial. */
@@ -244,6 +315,29 @@ export async function applyProductImport(operatorId: string, plan: ImportPlan, s
       stockMoves += moves.length;
     }
     onProgress?.(++done, todo.length);
+  }
+  for (const p of plan.products.filter((x) => x.exists && x.missing.length)) {
+    const prod = (await db.products.toArray()).find((x) => key(x.name) === key(p.name));
+    if (!prod) continue;
+    const current = await db.skus.where('productId').equals(prod.id).toArray();
+    const added: Sku[] = p.missing.map((s) => ({
+      ...newSku(prod.id, s.variantName),
+      internalCode: s.internalCode,
+      barcodes: s.barcode ? [s.barcode] : [],
+      priceCents: s.priceCents,
+      costCents: s.costCents,
+      minStock: s.minStock,
+      active: s.active,
+    }));
+    await saveProduct(operatorId, { product: { ...prod, hasVariants: true }, skus: [...current, ...added], priceReason: 'Importação de planilha' });
+    skus += added.length;
+    const moves = added.map((sku, i) => ({ sku, qty: p.missing[i].stock })).filter(({ qty }) => qty !== 0 && (stockMode === 'todos' || (stockMode === 'positivos' && qty > 0)));
+    if (moves.length) {
+      await db.transaction('rw', db.skus, db.stockMovements, async () => {
+        for (const { sku, qty } of moves) await applyStock({ skuId: sku.id, type: 'ajuste', qty, reason: 'Saldo inicial (importação de planilha)', refType: 'importacao', operatorId });
+      });
+      stockMoves += moves.length;
+    }
   }
   await audit(operatorId, 'produto.importar_planilha', 'product', '', `Planilha importada: ${todo.length} produto(s), ${skus} variação(ões)`, { stockMode, stockMoves });
   return { products: todo.length, skus, stockMoves };

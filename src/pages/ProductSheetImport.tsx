@@ -4,7 +4,7 @@ import { FileSpreadsheet, Upload } from 'lucide-react';
 import { useApp } from '../app/context';
 import { formatBRL, formatQty } from '../domain/money';
 import { readXlsx } from '../domain/xlsx';
-import { applyProductImport, planProductImport, type ImportPlan, type StockMode } from '../services/productImport';
+import { applyProductImport, planProductImport, summarizeCheck, type ImportPlan, type StockMode } from '../services/productImport';
 import { Alert, Badge, Button, Field, Modal, Select } from '../ui/kit';
 
 export function ProductSheetImportModal({ onClose }: { onClose: () => void }) {
@@ -30,8 +30,10 @@ export function ProductSheetImportModal({ onClose }: { onClose: () => void }) {
   };
 
   const todo = plan?.products.filter((p) => !p.exists) ?? [];
-  const skuCount = todo.reduce((a, p) => a + p.skus.length, 0);
+  const check = plan ? summarizeCheck(plan) : null;
+  const skuCount = todo.reduce((a, p) => a + p.skus.length, 0) + (check?.missingSkus ?? 0);
   const neg = todo.reduce((a, p) => a + p.skus.filter((s) => s.stock < 0).length, 0);
+  const nothing = !!plan && !todo.length && !check?.missingSkus;
 
   const confirm = async () => {
     if (!plan || !operator) return;
@@ -55,8 +57,8 @@ export function ProductSheetImportModal({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" loading={busy} disabled={!todo.length} onClick={confirm}>
-            <Upload size={16} /> {busy ? `Importando ${progress}` : `Importar ${todo.length} produto(s) e ${skuCount} variação(ões)`}
+          <Button variant="primary" loading={busy} disabled={!plan || nothing} onClick={confirm}>
+            <Upload size={16} /> {busy ? `Importando ${progress}` : nothing ? 'Nada novo para importar' : `Importar ${todo.length} produto(s) e ${skuCount} variação(ões)`}
           </Button>
         </>
       }
@@ -71,6 +73,35 @@ export function ProductSheetImportModal({ onClose }: { onClose: () => void }) {
         {err && <Alert tone="danger">{err}</Alert>}
         {plan && (
           <>
+            {check && check.productsFound > 0 && (
+              <div className="stack" style={{ gap: 8 }}>
+                <b>Conferência com o que já está cadastrado</b>
+                <Alert tone={check.productsMissing || check.missingSkus || check.diffs.length ? 'warn' : 'ok'}>
+                  Produtos da planilha cadastrados: <b>{check.productsFound} de {check.productsTotal}</b> · Variações cadastradas: <b>{check.skusFound} de {check.skusTotal}</b>
+                  {check.productsMissing > 0 && <> · Faltam <b>{check.productsMissing}</b> produto(s)</>}
+                  {check.missingSkus > 0 && <> · Faltam <b>{check.missingSkus}</b> variação(ões)</>}
+                  {' · '}Divergências de preço, custo ou código: <b>{check.diffs.length}</b>
+                </Alert>
+                {check.diffs.length > 0 && (
+                  <details open>
+                    <summary className="small"><b>{check.diffs.length} divergência(s)</b> — o importador não altera produtos existentes; corrija no cadastro se for o caso</summary>
+                    <ul className="small" style={{ maxHeight: 180, overflow: 'auto' }}>{check.diffs.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                  </details>
+                )}
+                {check.codeNotes.length > 0 && (
+                  <details>
+                    <summary className="small">{check.codeNotes.length} código(s) repetido(s) na planilha, mantido(s) só na primeira variação (esperado)</summary>
+                    <ul className="small" style={{ maxHeight: 180, overflow: 'auto' }}>{check.codeNotes.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                  </details>
+                )}
+                {check.stockDiffs.length > 0 && (
+                  <details>
+                    <summary className="small">{check.stockDiffs.length} saldo(s) diferente(s) da planilha (normal depois de vendas, entradas ou se os negativos começaram em 0)</summary>
+                    <ul className="small" style={{ maxHeight: 180, overflow: 'auto' }}>{check.stockDiffs.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                  </details>
+                )}
+              </div>
+            )}
             <div className="row">
               <Badge tone="ok">{todo.length} produto(s) novos</Badge>
               <Badge>{skuCount} variação(ões)</Badge>
