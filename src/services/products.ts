@@ -3,6 +3,7 @@ import { db, uid } from '../data/db';
 import type { Category, FiscalData, ImageAsset, Product, Sku, Supplier } from '../domain/types';
 import { nowISO } from '../domain/dates';
 import { audit, BusinessError } from './core';
+import { linkedCost, syncLinkedCosts } from './stock';
 
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
@@ -103,6 +104,21 @@ async function validateCodes(skus: Sku[]) {
   }
 }
 
+/** Regras da venda por unidade (variação ligada ao estoque de um maço). */
+async function validateStockLinks(skus: Sku[]) {
+  for (const s of skus) {
+    if (!s.stockLink?.skuId) continue;
+    const name = s.variantName || 'unidade';
+    const per = s.stockLink.perPack;
+    if (!Number.isInteger(per) || per < 2) throw new BusinessError(`"${name}": informe quantas unidades vêm em cada maço/pacote (2 ou mais).`);
+    if (s.stockLink.skuId === s.id) throw new BusinessError(`"${name}": a variação não pode baixar o próprio estoque.`);
+    const parent = skus.find((x) => x.id === s.stockLink!.skuId) ?? (await db.skus.get(s.stockLink.skuId));
+    if (!parent) throw new BusinessError(`"${name}": o maço escolhido não existe.`);
+    if (parent.stockLink) throw new BusinessError(`"${name}": escolha um maço que tenha estoque próprio (não outra variação por unidade).`);
+    if (s.unit === 'KG' || parent.unit === 'KG') throw new BusinessError(`"${name}": venda por unidade não se aplica a produtos vendidos por KG.`);
+  }
+}
+
 export async function saveProduct(operatorId: string, input: SaveProductInput) {
   const { product, skus } = input;
   if (!product.name.trim()) throw new BusinessError('Informe o nome do produto.');
@@ -112,6 +128,7 @@ export async function saveProduct(operatorId: string, input: SaveProductInput) {
     if (product.hasVariants && !s.variantName.trim()) throw new BusinessError('Dê um nome para cada variação (ex.: sabor, tamanho).');
   }
   await validateCodes(skus);
+  await validateStockLinks(skus);
   const t = nowISO();
   await db.transaction('rw', [db.products, db.skus, db.priceHistory, db.audit, db.images], async () => {
     const existing = await db.products.get(product.id);
@@ -119,14 +136,18 @@ export async function saveProduct(operatorId: string, input: SaveProductInput) {
     for (const s of skus) {
       const prev = await db.skus.get(s.id);
       // O saldo de estoque só muda via movimentação; preserva o saldo atual ao editar.
-      const stockQty = prev ? prev.stockQty : 0;
-      await db.skus.put({ ...s, productId: product.id, stockQty, barcodes: s.barcodes.map((b) => b.trim()).filter(Boolean), updatedAt: t });
+      const link = s.stockLink?.skuId ? { skuId: s.stockLink.skuId, perPack: Math.round(s.stockLink.perPack) } : null;
+      const parent = link ? skus.find((x) => x.id === link.skuId) ?? (await db.skus.get(link.skuId)) : undefined;
+      const stockQty = link ? 0 : prev ? prev.stockQty : 0;
+      if (link && parent) s.costCents = linkedCost(parent.costCents, link.perPack);
+      await db.skus.put({ ...s, stockLink: link, productId: product.id, stockQty, barcodes: s.barcodes.map((b) => b.trim()).filter(Boolean), updatedAt: t });
       if (prev && (prev.costCents !== s.costCents || prev.priceCents !== s.priceCents)) {
         await db.priceHistory.add({ id: uid(), skuId: s.id, at: t, operatorId, oldCostCents: prev.costCents, newCostCents: s.costCents, oldPriceCents: prev.priceCents, newPriceCents: s.priceCents, reason: input.priceReason || 'Edição do cadastro' });
       } else if (!prev) {
         await db.priceHistory.add({ id: uid(), skuId: s.id, at: t, operatorId, oldCostCents: 0, newCostCents: s.costCents, oldPriceCents: 0, newPriceCents: s.priceCents, reason: 'Cadastro inicial' });
       }
     }
+    await syncLinkedCosts(skus.filter((s) => !s.stockLink).map((s) => s.id));
     for (const id of input.removedImageIds ?? []) if (id) await db.images.delete(id);
     await audit(operatorId, existing ? 'produto.editar' : 'produto.criar', 'product', product.id, `${existing ? 'Editado' : 'Cadastrado'}: ${product.name}`, { skus: skus.map((s) => ({ id: s.id, variant: s.variantName, price: s.priceCents, cost: s.costCents })) });
   });
@@ -154,7 +175,9 @@ export async function updatePrice(operatorId: string, skuId: string, costCents: 
     if (!s) throw new BusinessError('SKU não encontrado.');
     if (s.costCents === costCents && s.priceCents === priceCents) return;
     const t = nowISO();
+    if (s.stockLink) costCents = s.costCents; // custo da unidade vem do maço
     await db.skus.update(skuId, { costCents, priceCents, updatedAt: t });
+    await syncLinkedCosts([skuId]);
     await db.priceHistory.add({ id: uid(), skuId, at: t, operatorId, oldCostCents: s.costCents, newCostCents: costCents, oldPriceCents: s.priceCents, newPriceCents: priceCents, reason: reason || 'Precificação' });
     await audit(operatorId, 'preco.alterar', 'sku', skuId, `Preço/custo alterado`, { from: [s.costCents, s.priceCents], to: [costCents, priceCents] });
   });

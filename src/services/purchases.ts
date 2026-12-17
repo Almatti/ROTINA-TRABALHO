@@ -6,7 +6,7 @@ import type { PurchaseDoc, PurchaseLine } from '../domain/types';
 import { nowISO } from '../domain/dates';
 import { formatBRL, roundCents } from '../domain/money';
 import { audit, BusinessError } from './core';
-import { applyStock } from './stock';
+import { applyStock, syncLinkedCosts } from './stock';
 import { emptyFiscal, newProduct, newSku } from './products';
 import { stockUnitCostCents, type ParsedPurchase } from '../domain/importers';
 
@@ -115,9 +115,13 @@ export async function confirmPurchase(operatorId: string, parsed: ParsedPurchase
       } else {
         const s = await db.skus.get(skuId);
         if (!s) throw new BusinessError(`Linha ${l.lineNo}: produto vinculado não existe.`);
-        if (s.costCents !== unitCost) {
-          await db.priceHistory.add({ id: uid(), skuId: s.id, at: now, operatorId, oldCostCents: s.costCents, newCostCents: unitCost, oldPriceCents: s.priceCents, newPriceCents: s.priceCents, reason: `Custo atualizado pela importação (${ref})` });
-          await db.skus.update(s.id, { costCents: unitCost });
+        // Se a linha foi ligada à variação "por unidade", o custo vai para o maço (custo × unidades por maço).
+        const costSku = s.stockLink ? await db.skus.get(s.stockLink.skuId) : s;
+        const costValue = s.stockLink ? Math.round(unitCost * s.stockLink.perPack) : unitCost;
+        if (costSku && costSku.costCents !== costValue) {
+          await db.priceHistory.add({ id: uid(), skuId: costSku.id, at: now, operatorId, oldCostCents: costSku.costCents, newCostCents: costValue, oldPriceCents: costSku.priceCents, newPriceCents: costSku.priceCents, reason: `Custo atualizado pela importação (${ref})` });
+          await db.skus.update(costSku.id, { costCents: costValue });
+          await syncLinkedCosts([costSku.id]);
         }
         const conflicts = (s.fiscal.ncm && l.ncm && s.fiscal.ncm !== l.ncm) || (s.fiscal.cest && l.cest && s.fiscal.cest !== l.cest);
         if (conflicts) {

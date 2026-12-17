@@ -13,7 +13,7 @@ import { validCest, validGtin, validNcm } from '../domain/importers';
 import { useApp } from '../app/context';
 import { searchCatalog, useCatalog, useLookups } from '../app/hooks';
 import { newProduct, newSku, prepareImage, saveCategory, saveProduct, saveSupplier, setProductActive, storeImage } from '../services/products';
-import { manualStockMovement } from '../services/stock';
+import { linkedCost, linkedUnits, manualStockMovement } from '../services/stock';
 import { WebImageModal } from './WebImageModal';
 import { BulkFiscalPullModal, ProductFiscalPullModal } from './FiscalPull';
 import { ProductSheetImportModal } from './ProductSheetImport';
@@ -98,7 +98,7 @@ export function ProdutosPage() {
                 {groups.map((g) => {
                   const p = g[0].product;
                   const prices = g.map((e) => e.sku.priceCents);
-                  const stock = g.reduce((a, e) => a + e.sku.stockQty, 0);
+                  const stock = g.reduce((a, e) => a + (e.linked ? 0 : e.sku.stockQty), 0);
                   const fiscalPending = g.some((e) => e.sku.fiscal.review !== 'revisado');
                   return (
                     <tr key={p.id} className="clickable" onClick={() => setEditing({ productId: p.id })}>
@@ -115,7 +115,7 @@ export function ProdutosPage() {
                       <td className="tiny hide-mobile">{g.flatMap((e) => [e.sku.internalCode, ...e.sku.barcodes]).filter(Boolean).slice(0, 3).join(' · ') || '—'}</td>
                       <td className="num">{Math.min(...prices) === Math.max(...prices) ? formatBRL(prices[0]) : `${formatBRL(Math.min(...prices))} – ${formatBRL(Math.max(...prices))}`}</td>
                       <td className="num">
-                        <Badge tone={stock < 0 ? 'danger' : g.some((e) => e.sku.stockQty <= e.sku.minStock) ? 'warn' : 'ok'}>{formatQty(stock)}</Badge>
+                        <Badge tone={stock < 0 ? 'danger' : g.some((e) => !e.linked && e.sku.stockQty <= e.sku.minStock) ? 'warn' : 'ok'}>{formatQty(stock)}</Badge>
                       </td>
                       <td>
                         <div className="row" style={{ gap: 4 }}>
@@ -188,6 +188,7 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
   const [pullFiscal, setPullFiscal] = useState(false);
   const [packDiv, setPackDiv] = useState<number | null>(null); // dividir custo da embalagem
   const [packTax, setPackTax] = useState(0); // impostos/despesas da embalagem (ST, IPI, frete…)
+  const [unitForm, setUnitForm] = useState<{ per: number; price: number } | null>(null); // criar variação "por unidade"
 
   useEffect(() => {
     if (product) return;
@@ -397,6 +398,11 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
                         <Input value={s.barcodes.join(', ')} onChange={(e) => setSku(openSku, { barcodes: e.target.value.split(/[,;\s]+/).filter(Boolean) })} />
                       </div>
                     </Field>
+                    {s.stockLink ? (
+                    <Field label="Custo da unidade" hint="Calculado: custo do maço ÷ unidades por maço (atualiza sozinho).">
+                      <Input value={formatBRL(linkedCost(skus.find((x) => x.id === s.stockLink!.skuId)?.costCents ?? s.costCents, s.stockLink.perPack))} readOnly />
+                    </Field>
+                    ) : (
                     <Field
                       label="Custo unitário"
                       hint={
@@ -407,6 +413,7 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
                     >
                       <MoneyInput value={s.costCents} onChange={(c) => setSku(openSku, { costCents: c })} />
                     </Field>
+                    )}
                     <Field label="Preço de venda" hint={pr && pr.marginBp != null ? `Margem ${formatBp(pr.marginBp)} · markup ${pr.markupBp != null ? formatBp(pr.markupBp) : '—'}` : undefined}>
                       <MoneyInput value={s.priceCents} onChange={(c) => setSku(openSku, { priceCents: c })} />
                     </Field>
@@ -437,6 +444,10 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
                       </Button>
                     </div>
                   )}
+                  {s.stockLink ? (
+                    <LinkedStockInfo sku={s} parent={skus.find((x) => x.id === s.stockLink!.skuId)} onPer={(n) => setSku(openSku, { stockLink: { ...s.stockLink!, perPack: n } })} onOpenParent={() => setOpenSku(skus.findIndex((x) => x.id === s.stockLink!.skuId))} />
+                  ) : (
+                  <>
                   <div className="grid cols-3 keep-2">
                     <Field label="Unidade">
                       <Input value={s.unit} onChange={(e) => setSku(openSku, { unit: e.target.value.toUpperCase() })} />
@@ -454,6 +465,72 @@ export function ProductEditor({ productId, initialCode, onClose }: { productId?:
                     </Field>
                   ) : (
                     <Alert>Saldo atual: <b>{formatQty(s.stockQty)}</b>. Para alterar, use Estoque → movimentação (motivo obrigatório).</Alert>
+                  )}
+                  {(() => {
+                    const children = skus.filter((x) => x.stockLink?.skuId === s.id);
+                    if (children.length)
+                      return (
+                        <Alert tone="info">
+                          Também vendido <b>por unidade</b>:{' '}
+                          {children.map((c) => (
+                            <button key={c.id} type="button" className="link" onClick={() => setOpenSku(skus.indexOf(c))}>
+                              {c.variantName} ({c.stockLink!.perPack} un. por maço, {formatBRL(c.priceCents)} cada)
+                            </button>
+                          ))}
+                          . No PDV aparece a escolha "Maço ou unidade".
+                        </Alert>
+                      );
+                    if (s.unit === 'KG') return null;
+                    if (!unitForm)
+                      return (
+                        <div className="row between card flat" style={{ padding: 10 }}>
+                          <span className="small muted">Vende este maço/pacote fechado e também a unidade solta (cigarro, palheiro…)?</span>
+                          <Button size="sm" variant="soft" onClick={() => { const per = s.packQty > 1 ? s.packQty : 20; setUnitForm({ per, price: Math.round(s.priceCents / per) }); }}>
+                            <Plus size={14} /> Vender também por unidade
+                          </Button>
+                        </div>
+                      );
+                    return (
+                      <div className="card flat stack" style={{ padding: 12 }}>
+                        <strong className="small">Venda por unidade</strong>
+                        <div className="grid cols-2">
+                          <Field label="Unidades em cada maço/pacote">
+                            <NumberInput value={unitForm.per} min={2} decimals={0} onChange={(n) => setUnitForm({ ...unitForm, per: n })} />
+                          </Field>
+                          <Field label="Preço da unidade" hint={unitForm.per > 1 ? `Custo da unidade: ${formatBRL(linkedCost(s.costCents, unitForm.per))}` : undefined}>
+                            <MoneyInput value={unitForm.price} onChange={(c) => setUnitForm({ ...unitForm, price: c })} />
+                          </Field>
+                        </div>
+                        <p className="tiny muted">Cria a variação "{(s.variantName || 'Maço') + ' – unidade'}". Ela não tem estoque próprio: cada unidade vendida baixa 1/{unitForm.per || '?'} deste maço. Entradas e contagens continuam sendo feitas no maço.</p>
+                        <div className="row">
+                          <Button size="sm" variant="primary" disabled={!(unitForm.per >= 2 && Number.isInteger(unitForm.per)) || unitForm.price <= 0} onClick={() => {
+                            const baseName = s.variantName || 'Maço';
+                            const child: SkuForm = {
+                              ...newSku(product.id),
+                              variantName: `${baseName} – unidade`,
+                              internalCode: s.internalCode ? `${s.internalCode}-UN` : '',
+                              unit: 'UN',
+                              packQty: 1,
+                              costCents: linkedCost(s.costCents, unitForm.per),
+                              priceCents: unitForm.price,
+                              fiscal: { ...s.fiscal },
+                              stockLink: { skuId: s.id, perPack: unitForm.per },
+                              initialStock: 0,
+                              isNew: true,
+                            };
+                            const next = skus.map((x, i) => (i === openSku && !x.variantName ? { ...x, variantName: baseName } : x));
+                            setSkus([...next, child]);
+                            setProduct({ ...product, hasVariants: true });
+                            setOpenSku(next.length);
+                            setUnitForm(null);
+                            toast('info', 'Variação por unidade criada. Confira e salve o produto.');
+                          }}>Criar variação por unidade</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setUnitForm(null)}>Cancelar</Button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  </>
                   )}
                   {(product.hasVariants || skus.length > 1) && (
                     <div className="row between">
@@ -621,6 +698,27 @@ function PriceHistoryList({ skuId }: { skuId: string }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Variação vendida por unidade: mostra de onde sai o estoque. */
+function LinkedStockInfo({ sku, parent, onPer, onOpenParent }: { sku: Sku; parent?: Sku; onPer: (n: number) => void; onOpenParent: () => void }) {
+  const per = sku.stockLink!.perPack;
+  return (
+    <div className="stack">
+      <div className="grid cols-2">
+        <Field label="Unidades em cada maço/pacote" hint="Cada unidade vendida baixa 1/N do maço.">
+          <NumberInput value={per} min={2} decimals={0} onChange={onPer} />
+        </Field>
+        <Field label="Disponível agora">
+          <Input value={parent ? `${formatQty(linkedUnits(parent.stockQty, per))} un. (${formatQty(parent.stockQty)} maço(s))` : '—'} readOnly />
+        </Field>
+      </div>
+      <Alert tone="info">
+        Esta variação <b>não tem estoque próprio</b>: o estoque é o do maço{' '}
+        <button type="button" className="link" onClick={onOpenParent}>{parent?.variantName || 'principal'}</button>. Entradas, NF-e e contagens são lançadas no maço. Vender 1 maço baixa 1; vender 1 unidade baixa 1/{per}.
+      </Alert>
     </div>
   );
 }

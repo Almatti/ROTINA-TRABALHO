@@ -215,3 +215,15 @@ UF e regime tributário, credenciamento NFC-e na SEFAZ, certificado digital (A1 
    - migração dos dados locais pelo backup JSON, com revisão de duplicidades.
 3. Sincronização entre aparelhos (`src/integrations/remote.ts` descreve o plano).
 4. NFC-e via provedor homologado, depois do levantamento fiscal.
+
+## Venda de maço ou unidade (cigarro, palheiro…)
+
+1. Em **Produtos → editar**, abra a variação do maço (ex.: "Uva") e clique em **Vender também por unidade**.
+2. Informe quantas unidades vêm no maço (ex.: 20) e o preço da unidade → **Criar variação por unidade** → **Salvar produto**.
+3. A nova variação ("Uva – unidade") **não tem estoque próprio**: cada unidade vendida baixa 1/20 do maço; o custo da unidade é o custo do maço ÷ 20 e acompanha as mudanças de custo do maço.
+4. No **PDV**, ao tocar no produto aparece **"Maço ou unidade?"** com os dois botões e o saldo de cada um (ex.: 2 maços = 40 un.).
+5. Entradas, importação de NF-e, contagens e ajustes de estoque são feitos no maço. Cancelamentos e devoluções devolvem a fração ao maço.
+
+## Comprovante de venda (cupom não fiscal)
+
+O botão **Imprimir comprovante** (ao concluir a venda e em **Histórico → venda**) imprime só o cupom, em formato de bobina 80 mm: dados da empresa (Configurações), nº da venda, data, operador, itens com quantidade × valor unitário, promoções/descontos, total, formas de pagamento, valor recebido, troco e fiado. Traz a indicação "CUPOM NÃO FISCAL – não é documento fiscal".

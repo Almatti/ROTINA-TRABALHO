@@ -10,7 +10,7 @@ import { buildPayment } from './fiado';
 import { haverBalanceOf } from './haver';
 import { formatBRL, roundCents, sum } from '../domain/money';
 import { audit, BusinessError, getSettings, nextCounter } from './core';
-import { applyStock } from './stock';
+import { applyStock, roundQty } from './stock';
 import { currentSession } from './cash';
 
 const TABLES_SALE = () => [
@@ -128,8 +128,10 @@ export async function completeSale(operatorId: string, draft: SaleDraft): Promis
       let after = s.stockQty;
       if (!it.stockMovedAtLaunch) {
         const mv = await applyStock({ skuId: s.id, type: 'venda', qty: -l.qty, reason: `Venda nº ${number}`, refType: 'venda', refId: saleId, operatorId, at: now });
-        after = mv.balanceAfter;
-        before = +(mv.balanceAfter + l.qty).toFixed(3);
+        // Saldo antes/depois em unidades desta variação (para "por unidade", convertido do maço).
+        const per = s.stockLink?.perPack || 1;
+        after = roundQty(mv.balanceAfter * per);
+        before = roundQty((mv.balanceAfter - mv.qty) * per);
         if (mv.balanceAfter < 0) negative = true;
         if (mv.balanceAfter < 0 && !settings.allowNegativeStock) throw new BusinessError(`Estoque insuficiente para "${p?.name}". A configuração atual não permite saldo negativo.`);
       }

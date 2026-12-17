@@ -535,8 +535,11 @@ export function PdvPage() {
               {results.map((group) => {
                 const e = group[0];
                 const multi = group.length > 1 || e.product.hasVariants;
-                const minPrice = Math.min(...group.map((g) => g.sku.priceCents));
-                const stock = group.reduce((a, g) => a + g.sku.stockQty, 0);
+                const byUnit = group.some((g) => g.linked);
+                // Com venda por unidade, o preço de destaque é o do maço (a unidade aparece ao escolher).
+                const priced = byUnit ? group.filter((g) => !g.linked) : group;
+                const minPrice = Math.min(...(priced.length ? priced : group).map((g) => g.sku.priceCents));
+                const stock = group.reduce((a, g) => a + (g.linked ? 0 : g.sku.stockQty), 0);
                 const inactive = !e.product.active || group.every((g) => !g.sku.active);
                 return (
                   <button
@@ -550,11 +553,11 @@ export function PdvPage() {
                       <div className="strong small" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                         {group.length === 1 && e.sku.variantName ? `${e.product.name} – ${e.sku.variantName}` : e.product.name}
                       </div>
-                      <div className="tiny muted ellipsis">{multi && group.length > 1 ? `${group.length} variações` : e.sku.internalCode || e.sku.barcodes[0] || ' '}</div>
+                      <div className="tiny muted ellipsis">{byUnit ? 'maço ou unidade' : multi && group.length > 1 ? `${group.length} variações` : e.sku.internalCode || e.sku.barcodes[0] || ' '}</div>
                     </div>
                     <div className="row between nowrap">
                       <span className="price num">
-                        {group.length > 1 && <span className="tiny muted">a partir de </span>}
+                        {byUnit ? <span className="tiny muted">maço </span> : group.length > 1 && <span className="tiny muted">a partir de </span>}
                         {formatBRL(minPrice)}
                       </span>
                       <Badge tone={inactive ? 'neutral' : stock < 0 ? 'danger' : stock === 0 ? 'warn' : 'ok'}>{inactive ? 'inativo' : formatQty(stock)}</Badge>
@@ -585,28 +588,57 @@ export function PdvPage() {
       )}
 
       {picker && (
-        <Modal title="Escolha a variação" onClose={() => setPicker(null)} size="wide">
+        <Modal title={picker.some((x) => x.linked) ? 'Maço ou unidade?' : 'Escolha a variação'} onClose={() => setPicker(null)} size="wide">
           <div className="results">
-            {picker.map((e) => (
-              <button
-                key={e.sku.id}
-                className={cx('tile', (!e.sku.active || !e.product.active) && 'inactive')}
-                onClick={() => {
+            {picker
+              .filter((x) => !x.linked || !picker.some((p) => p.sku.id === x.linked!.parentSkuId))
+              .map((e) => {
+                const units = picker.filter((x) => x.linked?.parentSkuId === e.sku.id);
+                const pick = (x: CatalogEntry) => {
                   setPicker(null);
-                  choose(e);
-                }}
-              >
-                <Thumb imageId={e.sku.imageId || e.product.imageId} />
-                <div>
-                  <div className="strong small">{e.sku.variantName || e.product.name}</div>
-                  <div className="tiny muted">{e.sku.internalCode || e.sku.barcodes[0]}</div>
-                </div>
-                <div className="row between nowrap">
-                  <span className="price num">{formatBRL(e.sku.priceCents)}</span>
-                  <Badge tone={!e.sku.active ? 'neutral' : e.sku.stockQty < 0 ? 'danger' : e.sku.stockQty === 0 ? 'warn' : 'ok'}>{!e.sku.active ? 'inativo' : formatQty(e.sku.stockQty)}</Badge>
-                </div>
-              </button>
-            ))}
+                  choose(x);
+                };
+                const badge = (x: CatalogEntry, suffix = '') => (
+                  <Badge tone={!x.sku.active ? 'neutral' : x.sku.stockQty < 0 ? 'danger' : x.sku.stockQty === 0 ? 'warn' : 'ok'}>{!x.sku.active ? 'inativo' : formatQty(x.sku.stockQty) + suffix}</Badge>
+                );
+                if (units.length)
+                  return (
+                    <div key={e.sku.id} className={cx('tile', 'pack-tile', (!e.sku.active || !e.product.active) && 'inactive')}>
+                      <Thumb imageId={e.sku.imageId || e.product.imageId} />
+                      <div>
+                        <div className="strong small">{e.sku.variantName || e.product.name}</div>
+                        <div className="tiny muted">{e.sku.internalCode || e.sku.barcodes[0]}</div>
+                      </div>
+                      <div className="pack-choices">
+                        <button className="pack-choice" onClick={() => pick(e)}>
+                          <span className="strong">Maço</span>
+                          <span className="price num">{formatBRL(e.sku.priceCents)}</span>
+                          {badge(e)}
+                        </button>
+                        {units.map((u) => (
+                          <button key={u.sku.id} className="pack-choice" onClick={() => pick(u)} title={`Baixa 1/${u.linked!.perPack} do maço por unidade`}>
+                            <span className="strong">Unidade</span>
+                            <span className="price num">{formatBRL(u.sku.priceCents)}</span>
+                            {badge(u, ' un.')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                return (
+                  <button key={e.sku.id} className={cx('tile', (!e.sku.active || !e.product.active) && 'inactive')} onClick={() => pick(e)}>
+                    <Thumb imageId={e.sku.imageId || e.product.imageId} />
+                    <div>
+                      <div className="strong small">{e.sku.variantName || e.product.name}</div>
+                      <div className="tiny muted">{e.sku.internalCode || e.sku.barcodes[0]}</div>
+                    </div>
+                    <div className="row between nowrap">
+                      <span className="price num">{formatBRL(e.sku.priceCents)}</span>
+                      {badge(e)}
+                    </div>
+                  </button>
+                );
+              })}
           </div>
         </Modal>
       )}

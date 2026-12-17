@@ -1,7 +1,7 @@
 // Histórico pesquisável: vendas (com cancelamento e devolução) e trilha de auditoria.
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Ban, Download, Eye, Filter, RotateCcw, Trash2 } from 'lucide-react';
+import { Ban, Download, Eye, Filter, Printer, RotateCcw, Trash2 } from 'lucide-react';
 import { useDelete } from '../app/useDelete';
 import { deleteSale } from '../services/deletions';
 import { db } from '../data/db';
@@ -13,6 +13,7 @@ import { returnedCents } from '../domain/reports';
 import { useApp } from '../app/context';
 import { useCatalog, useLookups } from '../app/hooks';
 import { cancelSale, returnItems } from '../services/sales';
+import { printReceipt } from '../services/receipt';
 import { setActualNet } from '../services/payments';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, NumberInput, Select, Tabs } from '../ui/kit';
 
@@ -168,11 +169,13 @@ function SaleDetail({ saleId, onClose }: { saleId: string; onClose: () => void }
       if (await del({ title: `Excluir a venda nº ${sale.number}`, message: 'A venda some do histórico e dos relatórios: o estoque volta, os pagamentos saem do caixa e o fiado desta venda é apagado. Se ela veio de uma conta de cliente, os itens voltam a ficar pendentes na conta. Para devolução real ao cliente, prefira "Cancelar venda".', run: (op, reason) => deleteSale(op, sale.id, reason), done: `Venda nº ${sale.number} excluída.` })) onClose();
     }}><Trash2 size={16} /> Excluir venda</Button>
   );
+  const printBtn = <Button onClick={() => printReceipt(sale.id).catch(fail)}><Printer size={16} /> Imprimir comprovante</Button>;
   const name = (id: string) => operators.find((o) => o.id === id)?.name ?? '—';
   return (
     <Modal title={`Venda nº ${sale.number}`} size="wide" onClose={onClose} footer={
       sale.status === 'concluida' ? (
         <>
+          {printBtn}
           <Button onClick={() => setRet(true)}><RotateCcw size={16} /> Devolução de itens</Button>
           <Button variant="danger" onClick={async () => {
             const adm = isAdmin ? operator!.id : await requestAdmin('Cancelar uma venda concluída exige autorização.');
@@ -188,7 +191,7 @@ function SaleDetail({ saleId, onClose }: { saleId: string; onClose: () => void }
           }}><Ban size={16} /> Cancelar venda</Button>
           {isAdmin && delBtn}
         </>
-      ) : isAdmin ? delBtn : undefined
+      ) : <>{printBtn}{isAdmin && delBtn}</>
     }>
       <div className="stack">
         {sale.status === 'cancelada' && <Alert tone="danger">Cancelada em {fmtDateTime(sale.canceledAt)} por {name(sale.canceledBy)}: {sale.cancelReason}</Alert>}

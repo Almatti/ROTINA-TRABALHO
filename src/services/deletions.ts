@@ -21,7 +21,7 @@ async function recomputeStock(skuIds: Iterable<string>) {
     const sku = await db.skus.get(id);
     if (!sku) continue;
     const mvs = await db.stockMovements.where('skuId').equals(id).toArray();
-    const qty = +mvs.reduce((a, m) => a + m.qty, 0).toFixed(3);
+    const qty = +mvs.reduce((a, m) => a + m.qty, 0).toFixed(6);
     if (qty !== sku.stockQty) await db.skus.update(id, { stockQty: qty, updatedAt: nowISO() });
   }
 }
@@ -157,6 +157,8 @@ export async function deleteProduct(operatorId: string, productId: string, reaso
       if (left.length) await db.promotions.update(pr.id, { skuIds: left, updatedAt: nowISO() });
       else await db.promotions.delete(pr.id);
     }
+    // Variações "por unidade" de outros produtos que baixavam deste maço passam a ter estoque próprio.
+    for (const c of await db.skus.filter((s) => !!s.stockLink && ids.has(s.stockLink.skuId) && !ids.has(s.id)).toArray()) await db.skus.update(c.id, { stockLink: null, updatedAt: nowISO() });
     await db.skus.bulkDelete([...ids]);
     await db.products.delete(productId);
     await audit(operatorId, 'produto.excluir', 'product', productId, `Produto "${p.name}" excluído (${skus.length} variação(ões)). As vendas antigas mantêm o nome do item. Motivo: ${reason.trim()}`);

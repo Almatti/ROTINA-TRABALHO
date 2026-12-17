@@ -2,6 +2,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef } from 'react';
 import { db } from '../data/db';
+import { linkedUnits } from '../services/stock';
 import type { Product, Sku } from '../domain/types';
 import { useApp } from './context';
 
@@ -10,6 +11,8 @@ export interface CatalogEntry {
   product: Product;
   label: string;
   search: string;
+  /** Variação vendida por unidade: o estoque exibido é derivado do maço (sku.stockQty já vem convertido em unidades). */
+  linked?: { parentSkuId: string; parentLabel: string; perPack: number };
 }
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -21,11 +24,20 @@ export function useCatalog(): { list: CatalogEntry[]; bySku: Map<string, Catalog
   }, []);
   const products = new Map((data?.products ?? []).map((p) => [p.id, p]));
   const list: CatalogEntry[] = [];
-  for (const s of data?.skus ?? []) {
-    const p = products.get(s.productId);
+  const skuById = new Map((data?.skus ?? []).map((s) => [s.id, s]));
+  for (const raw of data?.skus ?? []) {
+    const p = products.get(raw.productId);
     if (!p) continue;
+    let s = raw;
+    let linked: CatalogEntry['linked'];
+    const parent = raw.stockLink ? skuById.get(raw.stockLink.skuId) : undefined;
+    if (raw.stockLink && parent) {
+      const pp = products.get(parent.productId);
+      linked = { parentSkuId: parent.id, parentLabel: (pp?.name ?? '') + (parent.variantName ? ` – ${parent.variantName}` : ''), perPack: raw.stockLink.perPack };
+      s = { ...raw, stockQty: linkedUnits(parent.stockQty, raw.stockLink.perPack), minStock: 0 };
+    }
     const label = p.name + (s.variantName ? ` – ${s.variantName}` : '');
-    list.push({ sku: s, product: p, label, search: norm(`${label} ${p.brand} ${s.internalCode} ${s.barcodes.join(' ')}`) });
+    list.push({ sku: s, product: p, label, search: norm(`${label} ${p.brand} ${s.internalCode} ${s.barcodes.join(' ')}`), linked });
   }
   list.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
   return { list, bySku: new Map(list.map((e) => [e.sku.id, e])), loaded: !!data };

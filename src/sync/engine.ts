@@ -236,7 +236,7 @@ async function reconcile(skuIds: Set<string>) {
       if (!sku) continue;
       const mvs = await db.stockMovements.where('skuId').equals(id).toArray();
       if (!mvs.length) continue;
-      const qty = +mvs.reduce((a, m) => a + m.qty, 0).toFixed(3);
+      const qty = +mvs.reduce((a, m) => a + m.qty, 0).toFixed(6);
       if (qty !== sku.stockQty) await db.skus.update(id, { stockQty: qty });
     }
     const lastSale = await db.sales.orderBy('number').last();

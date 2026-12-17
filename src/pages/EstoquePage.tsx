@@ -36,7 +36,9 @@ function status(e: CatalogEntry): Filter {
 }
 
 function Saldos() {
-  const { list } = useCatalog();
+  const { list: catalog } = useCatalog();
+  // Variações vendidas por unidade não têm estoque próprio (baixam do maço).
+  const list = useMemo(() => catalog.filter((e) => !e.linked), [catalog]);
   const { isAdmin } = useApp();
   const del = useDelete();
   const [q, setQ] = useState('');
@@ -221,7 +223,9 @@ function Movimentos() {
 
 function Inventario() {
   const { operator, toast, fail, confirm } = useApp();
-  const { list, bySku } = useCatalog();
+  const { list: catalog, bySku } = useCatalog();
+  // Variações vendidas por unidade não têm estoque próprio (baixam do maço).
+  const list = useMemo(() => catalog.filter((e) => !e.linked), [catalog]);
   const invs = useLiveQuery(() => db.inventories.orderBy('createdAt').reverse().toArray(), []) ?? [];
   const open = invs.find((i) => i.status === 'aberto');
   const [name, setName] = useState('');

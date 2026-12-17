@@ -374,7 +374,7 @@ function EstoqueRel({ from, to, bySku }: { from: string; to: string; bySku: Retu
     r.n++;
     byType.set(m.type, r);
   }
-  const negatives = [...bySku.values()].filter((e) => e.sku.stockQty < 0);
+  const negatives = [...bySku.values()].filter((e) => !e.linked && e.sku.stockQty < 0);
   const losses = mvs.filter((m) => ['perda', 'avaria', 'consumo', 'inventario', 'ajuste', 'correcao'].includes(m.type));
   return (
     <>

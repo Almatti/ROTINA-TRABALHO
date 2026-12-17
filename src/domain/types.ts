@@ -148,6 +148,11 @@ export interface Sku {
   packQty: number; // unidades por embalagem de venda
   fiscal: FiscalData;
   stockQty: number; // saldo (pode ser negativo; aceita fração p/ KG)
+  /**
+   * Venda fracionada (ex.: cigarro/palheiro vendido por unidade): esta variação não tem estoque próprio;
+   * cada unidade vendida baixa 1/perPack da variação "maço" indicada em skuId. O custo é derivado do maço.
+   */
+  stockLink?: { skuId: ID; perPack: number } | null;
   minStock: number;
   active: boolean;
   createdAt: ISODateTime;

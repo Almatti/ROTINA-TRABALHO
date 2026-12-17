@@ -12,6 +12,7 @@ import { useApp } from '../../app/context';
 import { useCustomerBalances, useLookups } from '../../app/hooks';
 import { audit } from '../../services/core';
 import { completeSale } from '../../services/sales';
+import { printReceipt } from '../../services/receipt';
 import { settleAccountInPdv } from '../../services/accounts';
 import { saveCustomer } from '../../services/fiado';
 import { Alert, Badge, Button, Field, Input, Modal, MoneyInput, NumberInput, Select, Tabs, cx } from '../../ui/kit';
@@ -648,7 +649,7 @@ function FiadoForm({ maxCents, initialCustomerId, lockCustomer, onClose, onConfi
 }
 
 export function SaleDone({ sale, onNew }: { sale: Sale; onNew: () => void }) {
-  const { settings } = useApp();
+  const { fail } = useApp();
   const payments = useLiveQuery(() => db.payments.where('saleId').equals(sale.id).toArray(), [sale.id]) ?? [];
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -663,8 +664,8 @@ export function SaleDone({ sale, onNew }: { sale: Sale; onNew: () => void }) {
   return (
     <Modal title={`Venda nº ${sale.number}`} onClose={onNew} footer={
       <>
-        <Button onClick={() => window.print()}>
-          <Printer size={16} /> Comprovante (não fiscal)
+        <Button onClick={() => printReceipt(sale.id).catch(fail)}>
+          <Printer size={16} /> Imprimir comprovante
         </Button>
         <Button variant="primary" size="lg" onClick={onNew} autoFocus>
           Nova venda <span className="kbd">Enter</span>
@@ -686,31 +687,18 @@ export function SaleDone({ sale, onNew }: { sale: Sale; onNew: () => void }) {
         {sale.fiadoCents > 0 && <Badge tone="warn">Fiado: {formatBRL(sale.fiadoCents)}</Badge>}
         {sale.negativeStock && <Badge tone="warn">Venda com estoque negativo – registrada para revisão</Badge>}
       </div>
-      <div className="receipt" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12 }}>
-        <div className="center strong">{settings.storeName}</div>
-        <div className="center tiny">DOCUMENTO SEM VALOR FISCAL</div>
-        <div className="divider" />
+      <div className="card flat tight small">
         {sale.items.map((i) => (
-          <div key={i.id}>
-            <div className="row between nowrap">
-              <span className="ellipsis">{formatQty(i.qty)}× {i.name}{i.variantName ? ` ${i.variantName}` : ''}{i.kind === 'avulso' ? ' (avulso)' : ''}</span>
-              <span>{formatBRL(i.totalCents)}</span>
-            </div>
-            {!!i.promoName && <div className="tiny">  promoção {i.promoName}: −{formatBRL(i.promoDiscountCents ?? 0)}</div>}
-            {i.discountCents > 0 && <div className="tiny">  desconto: −{formatBRL(i.discountCents)}</div>}
+          <div key={i.id} className="row between nowrap">
+            <span className="ellipsis">{formatQty(i.qty)}× {i.name}{i.variantName ? ` ${i.variantName}` : ''}</span>
+            <span>{formatBRL(i.totalCents)}</span>
           </div>
         ))}
         <div className="divider" />
-        {(sale.originalCents ?? sale.subtotalCents) !== sale.totalCents && <div className="row between"><span>Valor original</span><span>{formatBRL(sale.originalCents ?? sale.subtotalCents)}</span></div>}
-        {!!sale.promoDiscountCents && <div className="row between"><span>Promoções</span><span>−{formatBRL(sale.promoDiscountCents)}</span></div>}
-        {sale.discountCents > 0 && <div className="row between"><span>Descontos</span><span>−{formatBRL(sale.discountCents)}</span></div>}
-        <div className="row between strong"><span>Total</span><span>{formatBRL(sale.totalCents)}</span></div>
         {payments.map((p) => (
-          <div key={p.id} className="row between"><span>{p.methodName}{p.payerLabel ? ` (${p.payerLabel})` : ''}</span><span>{formatBRL(p.amountCents)}</span></div>
+          <div key={p.id} className="row between muted"><span>{p.methodName}{p.payerLabel ? ` (${p.payerLabel})` : ''}</span><span>{formatBRL(p.amountCents)}</span></div>
         ))}
-        {sale.fiadoCents > 0 && <div className="row between"><span>Fiado</span><span>{formatBRL(sale.fiadoCents)}</span></div>}
-        {sale.changeCents > 0 && <div className="row between"><span>Troco</span><span>{formatBRL(sale.changeCents)}</span></div>}
-        <div className="tiny center mt">Venda nº {sale.number} · {fmtDateTime(sale.completedAt)}</div>
+        <div className="row between strong"><span>Total</span><span>{formatBRL(sale.totalCents)}</span></div>
       </div>
     </Modal>
   );

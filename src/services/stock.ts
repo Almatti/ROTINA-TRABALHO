@@ -18,6 +18,30 @@ export const STOCK_TYPE_LABEL: Record<StockMovementType, string> = {
   conta: 'Lançamento em conta de cliente',
 };
 
+/** Arredonda saldos: 6 casas para suportar frações de maço (1/20, 1/12...). */
+export const roundQty = (q: number) => +q.toFixed(6);
+
+/** Unidades disponíveis numa variação vendida por unidade (derivado do saldo do maço). */
+export function linkedUnits(parentStock: number, perPack: number) {
+  return Math.floor(roundQty(parentStock * perPack) + 1e-6);
+}
+
+/** Custo da unidade = custo do maço ÷ unidades por maço. */
+export const linkedCost = (parentCostCents: number, perPack: number) => (perPack > 0 ? Math.round(parentCostCents / perPack) : parentCostCents);
+
+/** Atualiza o custo das variações "por unidade" ligadas aos maços informados. Chamar dentro de transação com skus. */
+export async function syncLinkedCosts(parentIds: Iterable<string>) {
+  const ids = new Set(parentIds);
+  if (!ids.size) return;
+  const children = await db.skus.filter((s) => !!s.stockLink && ids.has(s.stockLink.skuId)).toArray();
+  for (const c of children) {
+    const parent = await db.skus.get(c.stockLink!.skuId);
+    if (!parent) continue;
+    const cost = linkedCost(parent.costCents, c.stockLink!.perPack);
+    if (cost !== c.costCents || c.stockQty !== 0) await db.skus.update(c.id, { costCents: cost, stockQty: 0 });
+  }
+}
+
 /** Aplica uma movimentação. Deve ser chamada DENTRO de uma transação que inclua skus e stockMovements. */
 export async function applyStock(params: {
   skuId: string;
@@ -30,19 +54,32 @@ export async function applyStock(params: {
   unitCostCents?: number;
   at?: string;
 }): Promise<StockMovement> {
-  const sku = await db.skus.get(params.skuId);
+  let sku = await db.skus.get(params.skuId);
   if (!sku) throw new BusinessError('SKU não encontrado para movimentar estoque.');
-  const balance = +(sku.stockQty + params.qty).toFixed(3);
+  let qty = params.qty;
+  let reason = params.reason;
+  let unitCostCents = params.unitCostCents;
+  // Variação vendida por unidade: o estoque é o do maço (fração 1/perPack por unidade).
+  const link = sku.stockLink;
+  if (link?.skuId && link.perPack > 0) {
+    const parent = await db.skus.get(link.skuId);
+    if (!parent) throw new BusinessError(`A variação "${sku.variantName || 'unidade'}" baixa o estoque de um maço que não existe mais. Revise o cadastro.`);
+    qty = roundQty(params.qty / link.perPack);
+    reason = `${params.reason} – ${Math.abs(params.qty)} un. (${sku.variantName || 'unidade'}, 1/${link.perPack} do maço cada)`;
+    if (unitCostCents != null) unitCostCents = Math.round(unitCostCents * link.perPack);
+    sku = parent;
+  }
+  const balance = roundQty(sku.stockQty + qty);
   const at = params.at ?? nowISO();
   await db.skus.update(sku.id, { stockQty: balance, updatedAt: at });
   const mv: StockMovement = {
     id: uid(),
     skuId: sku.id,
     type: params.type,
-    qty: params.qty,
+    qty,
     balanceAfter: balance,
-    unitCostCents: params.unitCostCents ?? sku.costCents,
-    reason: params.reason,
+    unitCostCents: unitCostCents ?? sku.costCents,
+    reason,
     refType: params.refType ?? '',
     refId: params.refId ?? '',
     operatorId: params.operatorId,
@@ -72,7 +109,7 @@ export async function startInventory(operatorId: string, name: string, skuIds: s
     id: uid(),
     name: name.trim() || `Contagem ${new Date().toLocaleDateString('pt-BR')}`,
     status: 'aberto',
-    lines: skus.filter(Boolean).map((s) => ({ skuId: s!.id, systemQty: s!.stockQty, countedQty: null })),
+    lines: skus.filter((s) => s && !s.stockLink).map((s) => ({ skuId: s!.id, systemQty: s!.stockQty, countedQty: null })),
     operatorId,
     createdAt: nowISO(),
     closedAt: '',
@@ -99,7 +136,7 @@ export async function applyInventory(operatorId: string, id: string) {
       if (l.countedQty == null) continue;
       const sku = await db.skus.get(l.skuId);
       if (!sku) continue;
-      const diff = +(l.countedQty - sku.stockQty).toFixed(3);
+      const diff = roundQty(l.countedQty - sku.stockQty);
       if (diff !== 0) {
         await applyStock({ skuId: sku.id, type: 'inventario', qty: diff, reason: `Inventário "${inv.name}": contado ${l.countedQty}, sistema ${sku.stockQty}`, refType: 'inventario', refId: inv.id, operatorId });
         adjusted++;
