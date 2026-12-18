@@ -148,7 +148,7 @@ export async function completeSale(operatorId: string, draft: SaleDraft): Promis
       if (!m.physicalCash && dp.tenderedCents > dp.amountCents) throw new BusinessError('Troco só é permitido em pagamentos em dinheiro.');
       if (m.usesAcquirer && !dp.acquirerId && acquirers.size > 0) throw new BusinessError(`Selecione a maquininha/conta para o pagamento em ${m.name}.`);
       const acq = dp.acquirerId ? acquirers.get(dp.acquirerId) : undefined;
-      payments.push(buildPayment({ method: m, amountCents: dp.amountCents, tenderedCents: dp.tenderedCents, acquirer: acq, installments: dp.installments, schedules, saleId, receivableId: '', sessionId: session.id, shareId: dp.shareId, payerLabel: dp.payerLabel, operatorId, at: now }));
+      payments.push(buildPayment({ method: m, amountCents: dp.amountCents, tenderedCents: dp.tenderedCents, acquirer: acq, installments: dp.installments, cardBrand: dp.cardBrand, schedules, saleId, receivableId: '', sessionId: session.id, shareId: dp.shareId, payerLabel: dp.payerLabel, operatorId, at: now }));
     }
     await db.payments.bulkAdd(payments);
     for (const p of payments) {

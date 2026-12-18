@@ -236,3 +236,9 @@ O botão **Imprimir comprovante** (ao concluir a venda e em **Histórico → ven
 ## Fotos padronizadas
 
 Toda foto nova é padronizada: as bordas vazias são cortadas e o produto fica inteiro, centralizado, num quadrado branco de 600×600 com a mesma margem. Para as fotos já cadastradas, use **Produtos → Padronizar fotos** (uma vez).
+
+## Taxa por bandeira do cartão
+
+Em Configurações → Maquininhas e taxas → Nova tabela de taxas, as taxas de débito/crédito são as **padrão** (ex.: Visa e Mastercard). Em "Taxa diferente por bandeira", ligue as bandeiras que a maquininha cobra diferente (Elo, Hipercard, Amex, outra) e informe débito, crédito à vista e parcelado delas. Com alguma bandeira marcada, o PDV pede a bandeira em todo pagamento no cartão daquela maquininha. Em vendas já feitas, a bandeira pode ser informada no Histórico (a taxa é recalculada e o ajuste fica registrado).
+
+Formas de pagamento padrão: Dinheiro, Pix, Cartão de débito e Cartão de crédito. "Depósito / Transferência" foi desativada (pagamentos antigos continuam no histórico).

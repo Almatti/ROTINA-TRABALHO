@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CloudOff, Database, Rocket, Download, FileCheck2, HardDrive, KeyRound, Keyboard, Plus, ShieldCheck, Store, Trash2, Upload, Users, Wallet } from 'lucide-react';
 import { db, uid } from '../data/db';
-import type { Acquirer, FeeSchedule, Operator, PaymentMethod, ShortcutMap, StoreSettings } from '../domain/types';
+import type { Acquirer, BrandRates, FeeSchedule, Operator, PaymentMethod, ShortcutMap, StoreSettings } from '../domain/types';
 import { formatBp, parsePercentToBp } from '../domain/money';
 import { fmtDate, fmtDateTime, localDay } from '../domain/dates';
+import { CARD_BRANDS, brandLabel } from '../domain/fees';
 import { downloadText } from '../domain/csv';
 import { useApp } from '../app/context';
 import { useLookups } from '../app/hooks';
@@ -207,7 +208,7 @@ function Pagamentos() {
   const [edit, setEdit] = useState<PaymentMethod | null>(null);
   return (
     <Card title={<span className="row nowrap"><Wallet size={18} /> Formas de pagamento</span>} actions={isAdmin && <Button variant="primary" onClick={() => setEdit({ id: uid(), name: '', kind: 'outro', physicalCash: false, usesAcquirer: false, allowsInstallments: false, active: true, order: methods.length })}><Plus size={16} /> Nova forma</Button>}>
-      <Alert>Somente a forma do tipo “Dinheiro (espécie)” soma no dinheiro da gaveta. Pix, cartões e transferências aparecem no fechamento apenas como informação.</Alert>
+      <Alert>Somente a forma do tipo “Dinheiro (espécie)” soma no dinheiro da gaveta. Pix e cartões aparecem no fechamento apenas como informação.</Alert>
       <div className="table-wrap mt">
         <table className="table">
           <thead><tr><th>Nome</th><th>Tipo</th><th>Gaveta</th><th>Pede maquininha/conta</th><th>Parcelamento</th><th>Situação</th><th></th></tr></thead>
@@ -230,7 +231,7 @@ function Pagamentos() {
         <Modal title="Forma de pagamento" onClose={() => setEdit(null)} footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button><Button variant="primary" onClick={async () => { try { await savePaymentMethod(operator!.id, edit); toast('success', 'Salvo.'); setEdit(null); } catch (e) { fail(e); } }}>Salvar</Button></>}>
           <div className="stack">
             <Field label="Nome"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus /></Field>
-            <Field label="Tipo"><Select value={edit.kind} onChange={(v) => setEdit({ ...edit, kind: v as PaymentMethod['kind'], usesAcquirer: v !== 'dinheiro' && edit.usesAcquirer, allowsInstallments: v === 'credito' })}>{Object.entries(KIND_LABEL).filter(([k]) => k !== 'haver').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+            <Field label="Tipo"><Select value={edit.kind} onChange={(v) => setEdit({ ...edit, kind: v as PaymentMethod['kind'], usesAcquirer: v !== 'dinheiro' && edit.usesAcquirer, allowsInstallments: v === 'credito' })}>{Object.entries(KIND_LABEL).filter(([k]) => k !== 'haver' && (k === edit.kind || (k !== 'transferencia' && k !== 'outro'))).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
             {edit.kind !== 'dinheiro' && <Switch checked={edit.usesAcquirer} onChange={(v) => setEdit({ ...edit, usesAcquirer: v })} label="Pedir maquininha/conta recebedora (calcula taxa)" />}
             {edit.kind === 'credito' && <Switch checked={edit.allowsInstallments} onChange={(v) => setEdit({ ...edit, allowsInstallments: v })} label="Permitir parcelamento" />}
             <Switch checked={edit.active} onChange={(v) => setEdit({ ...edit, active: v })} label="Ativa" />
@@ -273,7 +274,7 @@ function Taxas() {
                 {list.length === 0 ? <p className="small muted mt">Sem taxas cadastradas: pagamentos nesta maquininha terão taxa 0.</p> : (
                   <div className="table-wrap mt">
                     <table className="table">
-                      <thead><tr><th>Vigência</th><th className="num">Pix</th><th className="num">Débito</th><th className="num">Crédito à vista</th><th className="num">2x</th><th className="num">6x</th><th className="num">12x</th><th>Prazos (dias)</th></tr></thead>
+                      <thead><tr><th>Vigência</th><th className="num">Pix</th><th className="num">Débito</th><th className="num">Crédito à vista</th><th className="num">2x</th><th className="num">6x</th><th className="num">12x</th><th>Bandeiras com taxa própria</th><th>Prazos (dias)</th></tr></thead>
                       <tbody>
                         {list.map((s) => (
                           <tr key={s.id}>
@@ -284,6 +285,7 @@ function Taxas() {
                             <td className="num">{formatBp(s.creditoParceladoBp['2'] ?? 0)}</td>
                             <td className="num">{formatBp(s.creditoParceladoBp['6'] ?? 0)}</td>
                             <td className="num">{formatBp(s.creditoParceladoBp['12'] ?? 0)}</td>
+                            <td className="small">{Object.entries(s.brandRates ?? {}).map(([k, r]) => `${brandLabel(k)}: déb. ${formatBp(r!.debitoBp)} · créd. ${formatBp(r!.creditoAvistaBp)}`).join(' | ') || '—'}</td>
                             <td className="small">Pix {s.pixDays} · Déb. {s.debitoDays} · Créd. {s.creditoDays}</td>
                           </tr>
                         ))}
@@ -317,23 +319,59 @@ function PctInput({ bp, onChange }: { bp: number; onChange: (bp: number) => void
 
 function ScheduleModal({ s: init, onClose, onSave }: { s: Omit<FeeSchedule, 'id' | 'createdAt' | 'createdBy'>; onClose: () => void; onSave: (s: Omit<FeeSchedule, 'id' | 'createdAt' | 'createdBy'>) => void }) {
   const [s, setS] = useState(init);
+  const brands = Object.keys(s.brandRates ?? {});
   return (
     <Modal title="Nova tabela de taxas" size="wide" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => onSave(s)}>Salvar tabela</Button></>}>
       <div className="stack">
         <div className="grid cols-4 keep-2">
           <Field label="Início da vigência"><Input type="date" value={s.validFrom} onChange={(e) => setS({ ...s, validFrom: e.target.value })} /></Field>
           <Field label="Pix (%)"><PctInput bp={s.pixBp} onChange={(v) => setS({ ...s, pixBp: v })} /></Field>
-          <Field label="Débito (%)"><PctInput bp={s.debitoBp} onChange={(v) => setS({ ...s, debitoBp: v })} /></Field>
-          <Field label="Crédito à vista (%)"><PctInput bp={s.creditoAvistaBp} onChange={(v) => setS({ ...s, creditoAvistaBp: v })} /></Field>
-          <Field label="Transferência (%)"><PctInput bp={s.transferenciaBp} onChange={(v) => setS({ ...s, transferenciaBp: v })} /></Field>
-          <Field label="Outros (%)"><PctInput bp={s.outroBp} onChange={(v) => setS({ ...s, outroBp: v })} /></Field>
+          <Field label={brands.length ? 'Débito padrão (%)' : 'Débito (%)'}><PctInput bp={s.debitoBp} onChange={(v) => setS({ ...s, debitoBp: v })} /></Field>
+          <Field label={brands.length ? 'Crédito à vista padrão (%)' : 'Crédito à vista (%)'}><PctInput bp={s.creditoAvistaBp} onChange={(v) => setS({ ...s, creditoAvistaBp: v })} /></Field>
         </div>
-        <strong className="small">Crédito parcelado (%) por número de parcelas</strong>
+        <strong className="small">Crédito parcelado (%) por número de parcelas{brands.length ? ' — padrão' : ''}</strong>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))' }}>
           {Array.from({ length: 11 }, (_, i) => String(i + 2)).map((n) => (
             <Field key={n} label={`${n}x`}><PctInput bp={s.creditoParceladoBp[n] ?? 0} onChange={(v) => setS({ ...s, creditoParceladoBp: { ...s.creditoParceladoBp, [n]: v } })} /></Field>
           ))}
         </div>
+        <div className="divider" />
+        <strong className="small">Taxa diferente por bandeira</strong>
+        <p className="tiny muted" style={{ margin: 0 }}>
+          As taxas acima são as <b>padrão</b> (ex.: Visa e Mastercard). Marque as bandeiras que a maquininha cobra diferente (ex.: Elo, Hipercard, Amex) e informe as taxas delas.
+          Com alguma bandeira marcada, o PDV pede a bandeira em todo pagamento no cartão desta maquininha.
+        </p>
+        {CARD_BRANDS.map((b) => {
+          const r = s.brandRates?.[b.id];
+          const setR = (patch: Partial<BrandRates>) => setS({ ...s, brandRates: { ...s.brandRates, [b.id]: { ...r!, ...patch } } });
+          return (
+            <div key={b.id} className="card flat stack" style={{ padding: 10 }}>
+              <Switch
+                checked={!!r}
+                label={<span className="small strong">{b.label}{r ? '' : ' — usa a taxa padrão'}</span>}
+                onChange={(v) => {
+                  const next = { ...s.brandRates };
+                  if (v) next[b.id] = { debitoBp: s.debitoBp, creditoAvistaBp: s.creditoAvistaBp, creditoParceladoBp: { ...s.creditoParceladoBp } };
+                  else delete next[b.id];
+                  setS({ ...s, brandRates: next });
+                }}
+              />
+              {r && (
+                <>
+                  <div className="grid cols-4 keep-2">
+                    <Field label="Débito (%)"><PctInput bp={r.debitoBp} onChange={(v) => setR({ debitoBp: v })} /></Field>
+                    <Field label="Crédito à vista (%)"><PctInput bp={r.creditoAvistaBp} onChange={(v) => setR({ creditoAvistaBp: v })} /></Field>
+                  </div>
+                  <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))' }}>
+                    {Array.from({ length: 11 }, (_, i) => String(i + 2)).map((n) => (
+                      <Field key={n} label={`${n}x`}><PctInput bp={r.creditoParceladoBp[n] ?? 0} onChange={(v) => setR({ creditoParceladoBp: { ...r.creditoParceladoBp, [n]: v } })} /></Field>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
         <strong className="small">Prazo previsto de recebimento (dias corridos)</strong>
         <div className="grid cols-3 keep-2">
           <Field label="Pix"><Input className="num" inputMode="numeric" value={s.pixDays} onChange={(e) => setS({ ...s, pixDays: Number(e.target.value.replace(/\D/g, '') || 0) })} /></Field>

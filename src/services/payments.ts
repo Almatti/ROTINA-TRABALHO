@@ -1,9 +1,9 @@
 // Formas de pagamento, maquininhas/contas recebedoras, tabelas de taxas com vigência,
 // recálculo explícito e conciliação (valor realmente recebido).
 import { db, uid } from '../data/db';
-import type { Acquirer, FeeSchedule, PaymentMethod } from '../domain/types';
+import type { Acquirer, CardBrand, FeeSchedule, PaymentMethod } from '../domain/types';
 import { nowISO } from '../domain/dates';
-import { calcFee } from '../domain/fees';
+import { brandLabel, calcFee } from '../domain/fees';
 import { formatBRL, formatBp } from '../domain/money';
 import { audit, BusinessError } from './core';
 
@@ -30,7 +30,8 @@ export async function saveAcquirer(operatorId: string, a: Partial<Acquirer> & { 
 export async function addFeeSchedule(operatorId: string, s: Omit<FeeSchedule, 'id' | 'createdAt' | 'createdBy'>) {
   if (!s.acquirerId) throw new BusinessError('Selecione a maquininha/conta.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s.validFrom)) throw new BusinessError('Informe a data de início de vigência.');
-  const all = [s.pixBp, s.debitoBp, s.creditoAvistaBp, s.transferenciaBp, s.outroBp, ...Object.values(s.creditoParceladoBp)];
+  const brandBps = Object.values(s.brandRates ?? {}).flatMap((r) => (r ? [r.debitoBp, r.creditoAvistaBp, ...Object.values(r.creditoParceladoBp)] : []));
+  const all = [s.pixBp, s.debitoBp, s.creditoAvistaBp, s.transferenciaBp, s.outroBp, ...Object.values(s.creditoParceladoBp), ...brandBps];
   if (all.some((v) => v < 0 || v > 5000)) throw new BusinessError('Taxas devem estar entre 0% e 50%.');
   const row: FeeSchedule = { ...s, id: uid(), createdAt: nowISO(), createdBy: operatorId };
   await db.transaction('rw', db.feeSchedules, db.audit, async () => {
@@ -49,7 +50,7 @@ export async function recalcFees(operatorId: string, paymentIds: string[], reaso
     for (const id of paymentIds) {
       const p = await db.payments.get(id);
       if (!p || !p.acquirerId) continue;
-      const f = calcFee(schedules, p.acquirerId, p.kind, p.installments, p.amountCents, p.createdAt);
+      const f = calcFee(schedules, p.acquirerId, p.kind, p.installments, p.amountCents, p.createdAt, p.cardBrand);
       if (f.feeCents === p.feeCents && f.feeBp === p.feeBp) continue;
       const log = `${new Date().toLocaleString('pt-BR')}: taxa ${formatBp(p.feeBp)} (${formatBRL(p.feeCents)}) → ${formatBp(f.feeBp)} (${formatBRL(f.feeCents)}). Motivo: ${reason}`;
       await db.payments.update(id, { feeBp: f.feeBp, feeCents: f.feeCents, netCents: f.netCents, feeScheduleId: f.scheduleId, expectedSettlement: f.expectedSettlement, feeRecalcLog: [...(p.feeRecalcLog ?? []), log] });
@@ -58,6 +59,19 @@ export async function recalcFees(operatorId: string, paymentIds: string[], reaso
     await audit(operatorId, 'taxa.recalcular', 'payment', '', `Recálculo de taxas: ${changed} pagamento(s) alterado(s). ${reason}`, { paymentIds });
   });
   return changed;
+}
+
+/** Informa/corrige a bandeira do cartão de um pagamento e recalcula a taxa estimada (com registro). */
+export async function setCardBrand(operatorId: string, paymentId: string, brand: CardBrand | '') {
+  await db.transaction('rw', db.payments, db.feeSchedules, db.audit, async () => {
+    const p = await db.payments.get(paymentId);
+    if (!p) throw new BusinessError('Pagamento não encontrado.');
+    if (p.kind !== 'debito' && p.kind !== 'credito') throw new BusinessError('Bandeira só se aplica a cartão.');
+    const f = calcFee(await db.feeSchedules.toArray(), p.acquirerId, p.kind, p.installments, p.amountCents, p.createdAt, brand);
+    const log = `${new Date().toLocaleString('pt-BR')}: bandeira ${brandLabel(p.cardBrand) || 'não informada'} → ${brandLabel(brand) || 'não informada'}; taxa ${formatBp(p.feeBp)} (${formatBRL(p.feeCents)}) → ${formatBp(f.feeBp)} (${formatBRL(f.feeCents)})`;
+    await db.payments.update(paymentId, { cardBrand: brand, feeBp: f.feeBp, feeCents: f.feeCents, netCents: f.netCents, feeScheduleId: f.scheduleId, feeRecalcLog: [...(p.feeRecalcLog ?? []), log] });
+    await audit(operatorId, 'pagamento.bandeira', 'payment', paymentId, log);
+  });
 }
 
 /** Informa o valor efetivamente recebido para comparar com o estimado. */

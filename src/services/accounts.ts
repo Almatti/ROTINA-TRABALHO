@@ -3,7 +3,7 @@
 //  - "Cliente tem em haver": crédito pago antecipadamente ou concedido, para compras futuras (tabela credits).
 // Os dois saldos NUNCA se compensam sozinhos: a compensação é uma ação explícita, confirmada e registrada.
 import { db, uid } from '../data/db';
-import { HAVER_METHOD_ID, type AccountItem, type CreditEntry, type Receivable, type ReceivableEvent, type SaleDraft } from '../domain/types';
+import { HAVER_METHOD_ID, type AccountItem, type CardBrand, type CreditEntry, type Receivable, type ReceivableEvent, type SaleDraft } from '../domain/types';
 import { nowISO } from '../domain/dates';
 import { formatBRL, roundCents } from '../domain/money';
 import { audit, BusinessError, getSettings } from './core';
@@ -22,7 +22,7 @@ export { haverBalanceOf, debtBalanceOf } from './haver';
  */
 export async function addCredit(
   operatorId: string,
-  input: { customerId: string; amountCents: number; methodId: string; acquirerId: string; installments: number; tenderedCents: number; notes: string; authorizedBy: string },
+  input: { customerId: string; amountCents: number; methodId: string; acquirerId: string; installments: number; tenderedCents: number; notes: string; authorizedBy: string; cardBrand?: CardBrand | '' },
 ): Promise<CreditEntry> {
   if (!(input.amountCents > 0)) throw new BusinessError('Informe o valor do crédito.');
   return db.transaction('rw', [...FIADO_TABLES(), db.customers], async () => {
@@ -38,7 +38,7 @@ export async function addCredit(
       const session = await currentSession();
       if (!session) throw new BusinessError('Abra o caixa para receber o pagamento antecipado.');
       const acq = input.acquirerId ? await db.acquirers.get(input.acquirerId) : undefined;
-      const p = buildPayment({ method: m, amountCents: input.amountCents, tenderedCents: input.tenderedCents, acquirer: acq, installments: input.installments, schedules: await db.feeSchedules.toArray(), saleId: '', receivableId: '', sessionId: session.id, operatorId, at: now });
+      const p = buildPayment({ method: m, amountCents: input.amountCents, tenderedCents: input.tenderedCents, acquirer: acq, installments: input.installments, cardBrand: input.cardBrand, schedules: await db.feeSchedules.toArray(), saleId: '', receivableId: '', sessionId: session.id, operatorId, at: now });
       await db.payments.add(p);
       await db.cashMovements.add({ id: uid(), sessionId: session.id, kind: 'credito_cliente', methodKind: m.kind, physicalCash: m.physicalCash, amountCents: input.amountCents, reason: `Crédito (haver) de ${c.name}`, refType: 'credito', refId: input.customerId, operatorId, at: now });
       paymentId = p.id;
@@ -181,7 +181,7 @@ export async function settleAccountInPdv(operatorId: string, draft: SaleDraft) {
         const part = Math.min(left, q.amountCents);
         const last = part === left;
         // O troco (dinheiro entregue a mais) fica registrado na última parte do pagamento.
-        await receiveFiado(operatorId, q.receivableId, { amountCents: part, methodId: dp.methodId, acquirerId: dp.acquirerId, installments: dp.installments, tenderedCents: part + (last ? change : 0), notes: 'Recebido pelo PDV' });
+        await receiveFiado(operatorId, q.receivableId, { amountCents: part, methodId: dp.methodId, acquirerId: dp.acquirerId, installments: dp.installments, cardBrand: dp.cardBrand, tenderedCents: part + (last ? change : 0), notes: 'Recebido pelo PDV' });
         const r = await db.receivables.get(q.receivableId);
         if (r) await db.receivableEvents.add({ id: uid(), receivableId: r.id, type: 'liquidacao_pdv', amountCents: part, paymentId: '', operatorId, notes: r.saleId ? `Liquida a venda original nº ${r.saleNumber} (sem nova venda)` : 'Recebido pelo PDV', at: nowISO() });
         q.amountCents -= part;
@@ -266,7 +266,7 @@ export async function customerSummary(customerId: string) {
 export async function receiveAccountItems(
   operatorId: string,
   receivableIds: string[],
-  input: { amountCents: number; methodId: string; acquirerId: string; installments: number; tenderedCents: number; notes: string },
+  input: { amountCents: number; methodId: string; acquirerId: string; installments: number; tenderedCents: number; notes: string; cardBrand?: CardBrand | '' },
 ) {
   if (!(input.amountCents > 0)) throw new BusinessError('Informe o valor.');
   return db.transaction('rw', [...FIADO_TABLES(), db.customers], async () => {

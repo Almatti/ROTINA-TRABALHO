@@ -5,7 +5,8 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowLeft, ArrowLeftRight, HandCoins, History, PiggyBank, Plus, Search, ShoppingCart, Trash2, UserPlus, Wallet, XCircle } from 'lucide-react';
 import { db } from '../data/db';
-import { HAVER_METHOD_ID, type AccountItem, type Customer, type Receivable } from '../domain/types';
+import { HAVER_METHOD_ID, type AccountItem, type CardBrand, type Customer, type Receivable } from '../domain/types';
+import { CARD_BRANDS } from '../domain/fees';
 import { formatBRL, roundCents } from '../domain/money';
 import { fmtDate, fmtDateTime, localDay } from '../domain/dates';
 import { useApp } from '../app/context';
@@ -378,6 +379,7 @@ function ReceiveModal({ customer, recs, haverCents, deveCents, compensate, onClo
   const methodId = pickedMethod || active[0]?.id || '';
   const [acq, setAcq] = useState('');
   const [inst, setInst] = useState(1);
+  const [brand, setBrand] = useState<CardBrand | ''>('');
   const [tendered, setTendered] = useState(0);
   const [notes, setNotes] = useState('');
   const [agree, setAgree] = useState(false);
@@ -395,7 +397,7 @@ function ReceiveModal({ customer, recs, haverCents, deveCents, compensate, onClo
           try {
             const res = await receiveAccountItems(operator!.id, recs.map((r) => r.id), compensate
               ? { amountCents: amount, methodId: HAVER_METHOD_ID, acquirerId: '', installments: 1, tenderedCents: 0, notes }
-              : { amountCents: amount, methodId, acquirerId: m?.usesAcquirer ? acq : '', installments: inst, tenderedCents: m?.physicalCash ? tendered : 0, notes });
+              : { amountCents: amount, methodId, acquirerId: m?.usesAcquirer ? acq : '', installments: inst, cardBrand: brand, tenderedCents: m?.physicalCash ? tendered : 0, notes });
             toast('success', compensate ? `Compensado ${formatBRL(amount)} do haver em ${res.count} item(ns).` : `Recebido ${formatBRL(amount)} em ${res.count} item(ns).${res.changeCents ? ` Troco: ${formatBRL(res.changeCents)}.` : ''}`);
             onClose(true);
           } catch (e) {
@@ -444,6 +446,14 @@ function ReceiveModal({ customer, recs, haverCents, deveCents, compensate, onClo
                 <Select value={acq} onChange={setAcq}>
                   <option value="">—</option>
                   {acquirers.filter((a) => a.active).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </Select>
+              </Field>
+            )}
+            {(m?.kind === 'debito' || m?.kind === 'credito') && m.usesAcquirer && (
+              <Field label="Bandeira do cartão">
+                <Select value={brand} onChange={(v) => setBrand(v as CardBrand | '')}>
+                  <option value="">Não informada (taxa padrão)</option>
+                  {CARD_BRANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
                 </Select>
               </Field>
             )}
@@ -584,6 +594,7 @@ function CreditModal({ customer, haverCents, onClose }: { customer: Customer; ha
   const methodId = pickedMethod || active[0]?.id || '';
   const [acq, setAcq] = useState('');
   const [inst, setInst] = useState(1);
+  const [brand, setBrand] = useState<CardBrand | ''>('');
   const [tendered, setTendered] = useState(0);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -609,6 +620,7 @@ function CreditModal({ customer, haverCents, onClose }: { customer: Customer; ha
               methodId: mode === 'pago' ? methodId : '',
               acquirerId: mode === 'pago' && m?.usesAcquirer ? acq : '',
               installments: inst,
+              cardBrand: brand,
               tenderedCents: mode === 'pago' && m?.physicalCash ? tendered : 0,
               notes,
               authorizedBy,
@@ -641,6 +653,14 @@ function CreditModal({ customer, haverCents, onClose }: { customer: Customer; ha
                 <Select value={acq} onChange={setAcq}>
                   <option value="">—</option>
                   {acquirers.filter((a) => a.active).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </Select>
+              </Field>
+            )}
+            {(m?.kind === 'debito' || m?.kind === 'credito') && m.usesAcquirer && (
+              <Field label="Bandeira do cartão">
+                <Select value={brand} onChange={(v) => setBrand(v as CardBrand | '')}>
+                  <option value="">Não informada (taxa padrão)</option>
+                  {CARD_BRANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
                 </Select>
               </Field>
             )}

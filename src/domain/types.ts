@@ -207,6 +207,16 @@ export interface Acquirer {
   createdAt: ISODateTime;
 }
 
+/** Bandeira do cartão (a taxa da maquininha pode mudar por bandeira). */
+export type CardBrand = 'visa' | 'mastercard' | 'elo' | 'hipercard' | 'amex' | 'outra';
+
+/** Taxas próprias de uma bandeira (substituem as taxas padrão de débito/crédito da tabela). */
+export interface BrandRates {
+  debitoBp: number;
+  creditoAvistaBp: number;
+  creditoParceladoBp: Record<string, number>;
+}
+
 export interface FeeSchedule {
   id: ID;
   acquirerId: ID;
@@ -215,6 +225,8 @@ export interface FeeSchedule {
   debitoBp: number;
   creditoAvistaBp: number;
   creditoParceladoBp: Record<string, number>; // "2".."12" -> bp
+  /** Bandeiras com taxa diferente da padrão (as que não estão aqui usam débito/crédito padrão). */
+  brandRates?: Partial<Record<CardBrand, BrandRates>>;
   transferenciaBp: number;
   outroBp: number;
   pixDays: number;
@@ -334,6 +346,7 @@ export interface Payment {
   acquirerId: ID | '';
   acquirerName: string;
   installments: number;
+  cardBrand?: CardBrand | '';
   feeScheduleId: ID | '';
   feeBp: number;
   feeCents: number;
@@ -612,6 +625,7 @@ export interface DraftPayment {
   tenderedCents: number;
   acquirerId: ID | '';
   installments: number;
+  cardBrand?: CardBrand | '';
 }
 export interface DraftFiado {
   shareId: ID | '';

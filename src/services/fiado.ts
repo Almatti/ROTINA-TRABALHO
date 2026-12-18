@@ -1,6 +1,6 @@
 // Fiado (venda a prazo excepcional): baixas parciais, quitação e cancelamento controlado.
 import { db, uid } from '../data/db';
-import { HAVER_METHOD_ID, type Customer, type FeeSchedule, type Payment, type PaymentMethod } from '../domain/types';
+import { HAVER_METHOD_ID, type CardBrand, type Customer, type FeeSchedule, type Payment, type PaymentMethod } from '../domain/types';
 import { nowISO } from '../domain/dates';
 import { calcFee } from '../domain/fees';
 import { formatBRL } from '../domain/money';
@@ -27,6 +27,7 @@ export function buildPayment(args: {
   tenderedCents: number;
   acquirer?: { id: string; name: string };
   installments: number;
+  cardBrand?: CardBrand | '';
   schedules: FeeSchedule[];
   saleId: string;
   receivableId: string;
@@ -38,7 +39,8 @@ export function buildPayment(args: {
 }): Payment {
   const { method: m } = args;
   const inst = m.allowsInstallments ? Math.max(1, args.installments || 1) : 1;
-  const fee = calcFee(args.schedules, args.acquirer?.id ?? '', m.kind, inst, args.amountCents, args.at);
+  const brand = m.kind === 'debito' || m.kind === 'credito' ? args.cardBrand || '' : '';
+  const fee = calcFee(args.schedules, args.acquirer?.id ?? '', m.kind, inst, args.amountCents, args.at, brand);
   return {
     id: uid(),
     saleId: args.saleId,
@@ -56,6 +58,7 @@ export function buildPayment(args: {
     acquirerId: args.acquirer?.id ?? '',
     acquirerName: args.acquirer?.name ?? '',
     installments: inst,
+    cardBrand: brand,
     feeScheduleId: fee.scheduleId,
     feeBp: fee.feeBp,
     feeCents: fee.feeCents,
@@ -79,7 +82,7 @@ export const FIADO_TABLES = () => [db.receivables, db.receivableEvents, db.payme
 export async function receiveFiado(
   operatorId: string,
   receivableId: string,
-  input: { amountCents: number; methodId: string; acquirerId: string; installments: number; tenderedCents: number; notes: string },
+  input: { amountCents: number; methodId: string; acquirerId: string; installments: number; tenderedCents: number; notes: string; cardBrand?: CardBrand | '' },
 ): Promise<Payment> {
   if (!(input.amountCents > 0)) throw new BusinessError('Informe o valor recebido.');
   return db.transaction('rw', FIADO_TABLES(), async () => {
@@ -97,7 +100,7 @@ export async function receiveFiado(
     }
     const acq = input.acquirerId ? await db.acquirers.get(input.acquirerId) : undefined;
     const now = nowISO();
-    const p = buildPayment({ method: m, amountCents: input.amountCents, tenderedCents: input.tenderedCents, acquirer: acq, installments: input.installments, schedules: await db.feeSchedules.toArray(), saleId: r.saleId, receivableId: r.id, sessionId: session?.id ?? '', operatorId, at: now });
+    const p = buildPayment({ method: m, amountCents: input.amountCents, tenderedCents: input.tenderedCents, acquirer: acq, installments: input.installments, cardBrand: input.cardBrand, schedules: await db.feeSchedules.toArray(), saleId: r.saleId, receivableId: r.id, sessionId: session?.id ?? '', operatorId, at: now });
     await db.payments.add(p);
     if (isHaver) {
       await db.credits.add({ id: uid(), customerId: r.customerId, kind: 'uso', amountCents: -input.amountCents, origin: 'compensacao', refType: 'fiado', refId: r.id, paymentId: p.id, operatorId, authorizedBy: '', notes: `Compensação com ${r.description}${input.notes ? ' – ' + input.notes : ''}`, at: now });

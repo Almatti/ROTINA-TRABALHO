@@ -15,7 +15,6 @@ export function defaultPaymentMethods(): PaymentMethod[] {
     ['Pix', 'pix', true, false],
     ['Cartão de débito', 'debito', true, false],
     ['Cartão de crédito', 'credito', true, true],
-    ['Depósito / Transferência', 'transferencia', true, false],
   ];
   return base.map(([name, kind, usesAcquirer, inst], i) => ({ id: uid(), name, kind, physicalCash: kind === 'dinheiro', usesAcquirer, allowsInstallments: inst, active: true, order: i }));
 }

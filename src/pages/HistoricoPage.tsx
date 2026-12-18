@@ -5,7 +5,7 @@ import { Ban, Download, Eye, Filter, Printer, RotateCcw, Trash2 } from 'lucide-r
 import { useDelete } from '../app/useDelete';
 import { deleteSale } from '../services/deletions';
 import { db } from '../data/db';
-import type { Sale } from '../domain/types';
+import type { CardBrand, Sale } from '../domain/types';
 import { formatBRL, formatBp, formatQty } from '../domain/money';
 import { addDays, dayEndISO, dayStartISO, fmtDate, fmtDateTime, localDay } from '../domain/dates';
 import { centsToCsv, downloadText, toCsv } from '../domain/csv';
@@ -14,7 +14,8 @@ import { useApp } from '../app/context';
 import { useCatalog, useLookups } from '../app/hooks';
 import { cancelSale, returnItems } from '../services/sales';
 import { printReceipt } from '../services/receipt';
-import { setActualNet } from '../services/payments';
+import { setActualNet, setCardBrand } from '../services/payments';
+import { CARD_BRANDS } from '../domain/fees';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, NumberInput, Select, Tabs } from '../ui/kit';
 
 export function HistoricoPage() {
@@ -249,13 +250,21 @@ function SaleDetail({ saleId, onClose }: { saleId: string; onClose: () => void }
         <strong>Pagamentos (valores de taxa e líquido são estimativas)</strong>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Forma</th><th>Quem</th><th>Maquininha</th><th className="num">Bruto</th><th className="num">Taxa</th><th className="num">Líquido est.</th><th>Previsão</th><th className="num">Realizado</th><th></th></tr></thead>
+            <thead><tr><th>Forma</th><th>Quem</th><th>Maquininha</th><th>Bandeira</th><th className="num">Bruto</th><th className="num">Taxa</th><th className="num">Líquido est.</th><th>Previsão</th><th className="num">Realizado</th><th></th></tr></thead>
             <tbody>
               {pays.map((p) => (
                 <tr key={p.id} style={{ opacity: p.status === 'estornado' ? 0.55 : 1 }}>
                   <td className="small">{p.methodName}{p.installments > 1 ? ` ${p.installments}x` : ''}{p.status === 'estornado' && <> <Badge tone="danger">estornado</Badge></>}</td>
                   <td className="small">{p.payerLabel || '—'}</td>
                   <td className="small">{p.acquirerName || '—'}</td>
+                  <td className="small">
+                    {(p.kind === 'debito' || p.kind === 'credito') && p.status === 'ativo' ? (
+                      <select className="input" style={{ height: 32, minWidth: 110 }} value={p.cardBrand ?? ''} onChange={(e) => setCardBrand(operator!.id, p.id, e.target.value as CardBrand | '').then(() => toast('success', 'Bandeira salva e taxa recalculada.')).catch(fail)}>
+                        <option value="">Não informada</option>
+                        {CARD_BRANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+                      </select>
+                    ) : '—'}
+                  </td>
                   <td className="num">{formatBRL(p.amountCents)}{p.changeCents > 0 && <div className="tiny muted">recebido {formatBRL(p.tenderedCents)}</div>}</td>
                   <td className="num">{p.feeCents ? `${formatBRL(p.feeCents)} (${formatBp(p.feeBp)})` : '—'}</td>
                   <td className="num">{formatBRL(p.netCents)}</td>

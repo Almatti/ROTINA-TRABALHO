@@ -8,6 +8,7 @@ import { DENOMINATIONS, countDenominations, summarizeCash } from '../domain/cash
 import { formatBRL } from '../domain/money';
 import { addDays, dayEndISO, dayStartISO, fmtDate, fmtDateTime, fmtDateTimeSec, localDay } from '../domain/dates';
 import { useApp } from '../app/context';
+import { brandLabel } from '../domain/fees';
 import { CASH_KIND_LABEL, closeCash, manualCashMovement, openCash, suggestedOpening } from '../services/cash';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, Stat, Tabs, cx } from '../ui/kit';
 
@@ -436,7 +437,7 @@ function NetReceived() {
   const fee = (p: (typeof payments)[number]) => p.amountCents - net(p);
   const groups = new Map<string, { label: string; acquirer: string; count: number; gross: number; fee: number; net: number; real: number }>();
   for (const p of payments) {
-    const parcel = p.installments > 1 ? ` ${p.installments}x` : '';
+    const parcel = (p.installments > 1 ? ` ${p.installments}x` : '') + (p.cardBrand ? ` · ${brandLabel(p.cardBrand)}` : (p.kind === 'debito' || p.kind === 'credito') ? ' · bandeira não informada' : '');
     const key = `${p.methodName}${parcel}|${p.acquirerName}`;
     const g = groups.get(key) ?? { label: p.methodName + parcel, acquirer: p.acquirerName || (p.physicalCash ? 'Gaveta' : '—'), count: 0, gross: 0, fee: 0, net: 0, real: 0 };
     g.count++;

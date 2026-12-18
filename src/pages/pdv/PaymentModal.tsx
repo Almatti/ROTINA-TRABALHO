@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Banknote, CheckCircle2, CreditCard, FileWarning, HandCoins, Landmark, PiggyBank, Plus, Printer, QrCode, Trash2, UserPlus, Users, Wallet } from 'lucide-react';
 import { db, uid } from '../../data/db';
-import { HAVER_METHOD_ID, type DraftPayment, type PaymentKind, type PaymentMethod, type PaymentShare, type Sale, type SaleDraft } from '../../domain/types';
+import { HAVER_METHOD_ID, type CardBrand, type DraftPayment, type PaymentKind, type PaymentMethod, type PaymentShare, type Sale, type SaleDraft } from '../../domain/types';
 import { allocationState, buildAllocations, settlement, sharePaid, type CartLine } from '../../domain/cart';
-import { calcFee } from '../../domain/fees';
+import { CARD_BRANDS, brandLabel, calcFee, hasBrandRates, scheduleFor } from '../../domain/fees';
 import { formatBRL, formatBp, formatQty, sum } from '../../domain/money';
 import { fmtDate, fmtDateTime, localDay } from '../../domain/dates';
 import { useApp } from '../../app/context';
@@ -58,6 +58,7 @@ export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents
   const [tendered, setTendered] = useState(0);
   const [acquirerId, setAcquirerId] = useState('');
   const [installments, setInstallments] = useState(1);
+  const [cardBrand, setCardBrand] = useState<CardBrand | ''>('');
   const [payer, setPayer] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Sale | null>(null);
@@ -81,6 +82,7 @@ export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents
     setAmount(Math.max(0, target));
     setTendered(0);
   }, [target, methodId]);
+  useEffect(() => setCardBrand(''), [methodId]);
   useEffect(() => {
     if (method?.usesAcquirer && !acquirerId && activeAcq.length === 1) setAcquirerId(activeAcq[0].id);
     if (!method?.allowsInstallments) setInstallments(1);
@@ -88,7 +90,9 @@ export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents
 
   const applied = method?.physicalCash ? Math.min(tendered || amount, target) : amount;
   const change = method?.physicalCash ? Math.max(0, (tendered || amount) - applied) : 0;
-  const fee = method && method.usesAcquirer ? calcFee(schedules, acquirerId, method.kind, installments, applied, new Date().toISOString()) : null;
+  const isCard = !!method && (method.kind === 'debito' || method.kind === 'credito');
+  const brandRequired = isCard && !!acquirerId && hasBrandRates(scheduleFor(schedules, acquirerId, new Date().toISOString()));
+  const fee = method && method.usesAcquirer ? calcFee(schedules, acquirerId, method.kind, installments, applied, new Date().toISOString(), isCard ? cardBrand : '') : null;
 
   const persist = (d: SaleDraft) => onChange(d);
 
@@ -115,6 +119,7 @@ export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents
     if (!method.physicalCash && amount > target) return toast('warn', `O valor excede o saldo ${share ? 'desta parcela' : 'da venda'} (${formatBRL(target)}). Troco só em dinheiro.`);
     if (method.physicalCash && (tendered || amount) < applied) return toast('warn', 'Valor recebido menor que o aplicado.');
     if (method.usesAcquirer && activeAcq.length > 0 && !acquirerId) return toast('warn', 'Selecione a maquininha ou conta recebedora.');
+    if (brandRequired && !cardBrand) return toast('warn', 'Escolha a bandeira do cartão (aparece no comprovante da maquininha): a taxa muda conforme a bandeira.');
     const p: DraftPayment = {
       id: uid(),
       shareId: share?.id ?? '',
@@ -124,6 +129,7 @@ export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents
       tenderedCents: method.physicalCash ? tendered || amount : applied,
       acquirerId: method.usesAcquirer ? acquirerId : '',
       installments: method.allowsInstallments ? installments : 1,
+      cardBrand: isCard ? cardBrand : '',
     };
     persist({ ...draft, payments: [...draft.payments, p] });
     toast('success', `${method.name}: ${formatBRL(applied)} registrado${change ? ` · troco ${formatBRL(change)}` : ''}`);
@@ -296,6 +302,15 @@ export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents
                   </Select>
                 </Field>
               )}
+              {isCard && method.usesAcquirer && (
+                <Field label={brandRequired ? 'Bandeira do cartão' : 'Bandeira do cartão (opcional)'} hint={brandRequired ? 'Obrigatória: esta maquininha cobra taxa diferente por bandeira.' : undefined}>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    {CARD_BRANDS.map((b) => (
+                      <button key={b.id} type="button" className={cx('chip', cardBrand === b.id && 'active')} onClick={() => setCardBrand(cardBrand === b.id ? '' : b.id)}>{b.label}</button>
+                    ))}
+                  </div>
+                </Field>
+              )}
               {method.allowsInstallments && (
                 <Field label="Parcelas">
                   <Select value={String(installments)} onChange={(v) => setInstallments(Number(v))}>
@@ -393,7 +408,7 @@ export function PaymentModal({ draft, lines, labelOf, totalCents, priorPaidCents
                       {p.installments > 1 ? ` ${p.installments}x` : ''}
                     </div>
                     <div className="tiny muted ellipsis">
-                      {[p.payerLabel, a?.name, p.tenderedCents > p.amountCents ? `recebido ${formatBRL(p.tenderedCents)}` : ''].filter(Boolean).join(' · ') || '—'}
+                      {[p.payerLabel, a?.name, brandLabel(p.cardBrand), p.tenderedCents > p.amountCents ? `recebido ${formatBRL(p.tenderedCents)}` : ''].filter(Boolean).join(' · ') || '—'}
                     </div>
                   </div>
                   <span className="num strong">{formatBRL(p.amountCents)}</span>

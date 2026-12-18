@@ -1,7 +1,20 @@
 // Taxas de maquininha / instituição de pagamento.
 // Valor da taxa = valor bruto × percentual ; Líquido estimado = bruto − taxa.
 // A taxa NÃO altera o total da venda nem o dinheiro físico do caixa.
-import type { FeeSchedule, PaymentKind } from './types';
+import type { CardBrand, FeeSchedule, PaymentKind } from './types';
+
+export const CARD_BRANDS: { id: CardBrand; label: string }[] = [
+  { id: 'visa', label: 'Visa' },
+  { id: 'mastercard', label: 'Mastercard' },
+  { id: 'elo', label: 'Elo' },
+  { id: 'hipercard', label: 'Hipercard' },
+  { id: 'amex', label: 'Amex' },
+  { id: 'outra', label: 'Outra bandeira' },
+];
+export const brandLabel = (b?: string) => CARD_BRANDS.find((x) => x.id === b)?.label ?? '';
+
+/** A tabela tem taxa diferente para alguma bandeira? (então a bandeira precisa ser informada no cartão) */
+export const hasBrandRates = (s: FeeSchedule | null | undefined) => !!s?.brandRates && Object.keys(s.brandRates).length > 0;
 import { applyBp } from './money';
 
 /** Tabela vigente para a data (maior validFrom <= data). */
@@ -13,16 +26,21 @@ export function scheduleFor(schedules: FeeSchedule[], acquirerId: string, dateIS
   return list[0] ?? null;
 }
 
-export function feeBpFor(s: FeeSchedule | null, kind: PaymentKind, installments: number): number {
+export function feeBpFor(s: FeeSchedule | null, kind: PaymentKind, installments: number, brand?: CardBrand | ''): number {
   if (!s) return 0;
+  // Bandeira com taxa própria substitui débito/crédito padrão.
+  const r = brand ? s.brandRates?.[brand] : undefined;
+  const debito = r ? r.debitoBp : s.debitoBp;
+  const avista = r ? r.creditoAvistaBp : s.creditoAvistaBp;
+  const parcelado = r ? r.creditoParceladoBp : s.creditoParceladoBp;
   switch (kind) {
     case 'pix':
       return s.pixBp;
     case 'debito':
-      return s.debitoBp;
+      return debito;
     case 'credito':
-      if (installments <= 1) return s.creditoAvistaBp;
-      return s.creditoParceladoBp[String(installments)] ?? s.creditoAvistaBp;
+      if (installments <= 1) return avista;
+      return parcelado[String(installments)] ?? avista;
     case 'transferencia':
       return s.transferenciaBp;
     case 'outro':
@@ -55,12 +73,13 @@ export function calcFee(
   installments: number,
   amountCents: number,
   dateISO: string,
+  brand?: CardBrand | '',
 ): FeeCalc {
   if (!acquirerId || kind === 'dinheiro') {
     return { feeBp: 0, feeCents: 0, netCents: amountCents, scheduleId: '', expectedSettlement: '' };
   }
   const s = scheduleFor(schedules, acquirerId, dateISO);
-  const bp = feeBpFor(s, kind, installments);
+  const bp = feeBpFor(s, kind, installments, brand);
   const fee = applyBp(amountCents, bp);
   const days = settlementDays(s, kind);
   let expected = '';
