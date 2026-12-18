@@ -3,12 +3,13 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowDownCircle, ArrowUpCircle, Banknote, Calculator, CheckCircle2, Lock, LockOpen, Minus, Plus, Receipt } from 'lucide-react';
 import { db } from '../data/db';
-import type { CashMovementKind } from '../domain/types';
+import type { CardBrand, CashMovementKind } from '../domain/types';
 import { DENOMINATIONS, countDenominations, summarizeCash } from '../domain/cash';
-import { formatBRL } from '../domain/money';
+import { formatBRL, formatBp } from '../domain/money';
 import { addDays, dayEndISO, dayStartISO, fmtDate, fmtDateTime, fmtDateTimeSec, localDay } from '../domain/dates';
 import { useApp } from '../app/context';
-import { brandLabel } from '../domain/fees';
+import { CARD_BRANDS, brandLabel, hasBrandRates } from '../domain/fees';
+import { setCardBrand } from '../services/payments';
 import { CASH_KIND_LABEL, closeCash, manualCashMovement, openCash, suggestedOpening } from '../services/cash';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, MoneyInput, Stat, Tabs, cx } from '../ui/kit';
 
@@ -414,7 +415,7 @@ function ClosedHistory({ operators }: { operators: { id: string; name: string }[
 type NetPeriod = 'sessao' | 'hoje' | '7d' | 'mes' | 'custom';
 
 function NetReceived() {
-  const { session } = useApp();
+  const { session, operator, toast, fail } = useApp();
   const today = localDay();
   const [period, setPeriod] = useState<NetPeriod>(session ? 'sessao' : 'hoje');
   const [from, setFrom] = useState(today);
@@ -452,6 +453,18 @@ function NetReceived() {
   const bySettle = new Map<string, number>();
   for (const p of payments) if (!p.physicalCash && p.expectedSettlement) bySettle.set(p.expectedSettlement, (bySettle.get(p.expectedSettlement) ?? 0) + net(p));
   const settle = [...bySettle.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const cards = payments.filter((p) => p.kind === 'debito' || p.kind === 'credito').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const missing = cards.filter((p) => !p.cardBrand).length;
+  const acqHasBrands = (useLiveQuery(() => db.feeSchedules.toArray(), []) ?? []).some(hasBrandRates);
+  const saleNumbers = useLiveQuery(async () => {
+    const ids = [...new Set(cards.map((p) => p.saleId).filter(Boolean))] as string[];
+    const sales = await db.sales.bulkGet(ids);
+    return new Map(sales.filter(Boolean).map((x) => [x!.id, x!.number]));
+  }, [cards.map((p) => p.id).join(',')]) ?? new Map<string, number>();
+  const changeBrand = (id: string, brand: CardBrand | '') =>
+    setCardBrand(operator!.id, id, brand)
+      .then(() => toast('success', 'Bandeira salva. Taxa e líquido recalculados.'))
+      .catch(fail);
   const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(2).replace('.', ',')}%` : '—');
 
   return (
@@ -518,6 +531,50 @@ function NetReceived() {
           </div>
         )}
       </Card>
+      {cards.length > 0 && (
+        <Card
+          title="Pagamentos no cartão — bandeira"
+          sub="Escolha a bandeira de cada pagamento (está no comprovante da maquininha). A taxa e o líquido são recalculados na hora, pela tabela da maquininha, e a alteração fica registrada."
+          actions={missing > 0 ? <Badge tone="warn">{missing} sem bandeira</Badge> : <Badge tone="ok">todas informadas</Badge>}
+        >
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Data/hora</th>
+                  <th>Origem</th>
+                  <th>Forma</th>
+                  <th>Maquininha</th>
+                  <th>Bandeira</th>
+                  <th className="num">Bruto</th>
+                  <th className="num">Taxa</th>
+                  <th className="num">Líquido</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cards.map((p) => (
+                  <tr key={p.id}>
+                    <td className="small">{fmtDateTime(p.createdAt)}</td>
+                    <td className="small">{p.saleId ? `Venda nº ${saleNumbers.get(p.saleId) ?? '…'}` : 'Conta de cliente'}</td>
+                    <td className="small">{p.methodName}{p.installments > 1 ? ` ${p.installments}x` : ''}</td>
+                    <td className="small">{p.acquirerName || '—'}</td>
+                    <td>
+                      <select className="input" style={{ height: 34, minWidth: 140, borderColor: p.cardBrand ? undefined : 'var(--warn)' }} value={p.cardBrand ?? ''} onChange={(e) => changeBrand(p.id, e.target.value as CardBrand | '')} aria-label="Bandeira do cartão">
+                        <option value="">Não informada</option>
+                        {CARD_BRANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+                      </select>
+                    </td>
+                    <td className="num">{formatBRL(p.amountCents)}</td>
+                    <td className="num">{p.feeCents ? `− ${formatBRL(p.feeCents)}` : '—'}<div className="tiny muted">{formatBp(p.feeBp)}</div></td>
+                    <td className="num strong">{formatBRL(net(p))}{p.actualNetCents != null && <div className="tiny muted">valor real</div>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!acqHasBrands && <p className="tiny muted mt">Atenção: nenhuma maquininha tem taxa por bandeira cadastrada ainda, então trocar a bandeira não muda a taxa. Cadastre em Configurações → Maquininhas e taxas → Nova tabela de taxas → "Taxa diferente por bandeira".</p>}
+        </Card>
+      )}
       {settle.length > 0 && (
         <Card title="Previsão de cair na conta" sub="Líquido de cartões/Pix por data prevista de recebimento (prazo da tabela da maquininha)">
           <dl className="kv">
