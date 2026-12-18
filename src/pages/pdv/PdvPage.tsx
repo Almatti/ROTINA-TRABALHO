@@ -23,6 +23,8 @@ import { AttachCodeModal } from './AttachCodeModal';
 export function PdvPage() {
   const { operator, session, settings, go, toast, fail, confirm, requestAdmin, requestOwner } = useApp();
   const { list, bySku, loaded } = useCatalog();
+  // Só aparece no PDV o que está ativo no cadastro (produto e variação).
+  const sellable = useMemo(() => list.filter((e) => e.sku.active && e.product.active), [list]);
   const { customers } = useLookups();
   const promos = useActivePromos();
   const stored = useLiveQuery(async () => (await db.drafts.get(CURRENT)) ?? null, []);
@@ -127,10 +129,16 @@ export function PdvPage() {
     (raw: string) => {
       const code = raw.trim();
       if (!code) return;
-      const exact = list.filter((e) => e.sku.barcodes.includes(code) || e.sku.internalCode === code);
+      const match = (e: CatalogEntry) => e.sku.barcodes.includes(code) || e.sku.internalCode === code;
+      const exact = sellable.filter(match);
       if (exact.length === 1) return choose(exact[0]);
       if (exact.length > 1) return setPicker(exact);
-      const res = searchCatalog(list, code);
+      const off = list.find(match);
+      if (off) {
+        setNotFound('');
+        return toast('warn', `"${off.label}" está inativo no cadastro e não pode ser vendido. Reative em Produtos para vender.`);
+      }
+      const res = searchCatalog(sellable, code);
       const products = new Set(res.map((r) => r.product.id));
       if (res.length === 1) return choose(res[0]);
       if (products.size === 1 && res.length > 1) return setPicker(res);
@@ -139,7 +147,7 @@ export function PdvPage() {
         toast('warn', `Nenhum produto encontrado para "${code}".`);
       }
     },
-    [list, choose, toast],
+    [list, sellable, choose, toast],
   );
 
   // Leitor de código USB/Bluetooth (modo teclado) quando o foco não está em um campo.
@@ -166,12 +174,12 @@ export function PdvPage() {
   }, [handleCode]);
 
   const results = useMemo(() => {
-    const r = q.trim() ? searchCatalog(list, q) : list.filter((e) => e.sku.active && e.product.active);
+    const r = q.trim() ? searchCatalog(sellable, q) : sellable;
     // agrupa variações do mesmo produto em um único cartão
     const groups = new Map<string, CatalogEntry[]>();
     for (const e of r) groups.set(e.product.id, [...(groups.get(e.product.id) ?? []), e]);
     return [...groups.values()].slice(0, 60);
-  }, [q, list]);
+  }, [q, sellable]);
 
   const startPayment = () => {
     if (isRecebimento ? !recTotal : !draft?.items.length) return toast('info', isRecebimento ? 'Nada a receber.' : 'Adicione produtos ao carrinho.');
