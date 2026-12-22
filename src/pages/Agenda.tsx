@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { addItem, removeItem, updateItem, useCol } from '../data/store';
 import type { Evento, Tarefa } from '../data/types';
-import { FORMATOS } from '../lib/constants';
+import { FORMATOS, TIPOS_SERVICO } from '../lib/constants';
 import { addDays, brl, fmtDateLong, fmtMonth, isoDate, parseDate, today } from '../lib/format';
 import { go } from '../lib/nav';
 import { Badge, Field, Modal, PageHeader, Select, confirmar } from '../components/ui';
@@ -16,7 +16,7 @@ export const TIPOS_EVENTO: Record<Evento['tipo'], { label: string; cor: string }
   outro: { label: 'Outro', cor: '#2f7d6d' },
 };
 
-type Item = { id: string; data: string; hora?: string; titulo: string; cor: string; tipo: 'evento' | 'tarefa' | 'post' | 'conta' | 'etapa'; ref?: unknown };
+type Item = { id: string; data: string; hora?: string; titulo: string; cor: string; tipo: 'evento' | 'tarefa' | 'post' | 'conta' | 'etapa' | 'servico'; ref?: unknown };
 
 export function useAgendaItens() {
   const eventos = useCol('eventos');
@@ -24,6 +24,7 @@ export function useAgendaItens() {
   const posts = useCol('postagens');
   const lanc = useCol('lancamentos');
   const projetos = useCol('projetos');
+  const servicos = useCol('servicos');
   return useMemo(() => {
     const out: Item[] = [];
     eventos.forEach((e) => out.push({ id: e.id, data: e.data, hora: e.hora, titulo: e.titulo, cor: TIPOS_EVENTO[e.tipo].cor, tipo: 'evento', ref: e }));
@@ -35,8 +36,11 @@ export function useAgendaItens() {
     projetos.forEach((p) =>
       p.etapas.filter((e) => e.prazo && !e.feito).forEach((e) => out.push({ id: e.id, data: e.prazo!, titulo: `◆ ${p.nome}: ${e.titulo}`, cor: p.cor, tipo: 'etapa', ref: p })),
     );
+    servicos.filter((s) => s.status === 'agendado' || s.status === 'confirmado').forEach((s) =>
+      out.push({ id: s.id, data: s.data, hora: s.hora, titulo: `🚚 ${TIPOS_SERVICO[s.tipo]}: ${s.clienteNome || 'sem cliente'}`, cor: '#c77d22', tipo: 'servico', ref: s }),
+    );
     return out.sort((a, b) => (a.hora ?? '99').localeCompare(b.hora ?? '99'));
-  }, [eventos, tarefas, posts, lanc, projetos]);
+  }, [eventos, tarefas, posts, lanc, projetos, servicos]);
 }
 
 const novoEvento = (data: string): Omit<Evento, 'id' | 'createdAt' | 'updatedAt'> => ({ titulo: '', data, local: '', tipo: 'reuniao', notas: '' });
@@ -118,6 +122,7 @@ export default function Agenda() {
     else if (it.tipo === 'tarefa') setTask(it.ref as Tarefa);
     else if (it.tipo === 'post') go('postagens');
     else if (it.tipo === 'conta') go('contabil');
+    else if (it.tipo === 'servico') go('equipe/rotas');
     else go('projetos/' + (it.ref as { id: string }).id);
   };
 
@@ -202,7 +207,7 @@ export default function Agenda() {
                   </span>
                 )}
                 <span className="grow">{it.titulo}</span>
-                <Badge>{{ evento: 'Compromisso', tarefa: 'Tarefa', post: 'Postagem', conta: 'Financeiro', etapa: 'Etapa' }[it.tipo]}</Badge>
+                <Badge>{{ evento: 'Compromisso', tarefa: 'Tarefa', post: 'Postagem', conta: 'Financeiro', etapa: 'Etapa', servico: 'Rota' }[it.tipo]}</Badge>
               </div>
             ))}
           </div>

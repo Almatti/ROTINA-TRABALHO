@@ -9,6 +9,7 @@ import { FRASES, INSPIRACOES, PALETAS, corTexto, doDia } from '../lib/inspiracao
 import { TaskModal, TaskRow } from './Tarefas';
 import { rotinaNoDia, toggleRotina } from './Rotina';
 import { EventoModal, useAgendaItens } from './Agenda';
+import { PRIORIDADE_COR, funcionario, useEquipe } from '../lib/equipe';
 
 function saudacao() {
   const h = new Date().getHours();
@@ -74,6 +75,7 @@ export default function Inicio() {
   const projetos = useCol('projetos');
   const focos = useCol('focos');
   const agenda = useAgendaItens();
+  const { avisos } = useEquipe();
   const [task, setTask] = useState<Tarefa | null>(null);
   const [ev, setEv] = useState<Evento | null>(null);
 
@@ -81,7 +83,7 @@ export default function Inicio() {
   const pendentesHoje = tarefas.filter((t) => t.status !== 'feito' && t.prazo && t.prazo <= hoje).sort((a, b) => a.prazo!.localeCompare(b.prazo!));
   const rotHoje = rotinas.filter((r) => rotinaNoDia(r, hoje));
   const rotFeitas = rotHoje.filter((r) => r.feitos.includes(hoje)).length;
-  const compromissos = agenda.filter((i) => (i.tipo === 'evento' || i.tipo === 'etapa') && i.data >= hoje && diffDays(i.data, hoje) <= 7).sort((a, b) => a.data.localeCompare(b.data));
+  const compromissos = agenda.filter((i) => (i.tipo === 'evento' || i.tipo === 'etapa' || i.tipo === 'servico') && i.data >= hoje && diffDays(i.data, hoje) <= 7).sort((a, b) => a.data.localeCompare(b.data));
   const postsSemana = posts.filter((p) => p.data && p.data >= hoje && diffDays(p.data, hoje) <= 7 && p.status !== 'publicado').sort((a, b) => a.data!.localeCompare(b.data!));
   const retornos = contatos.filter((c) => c.proximoContato && c.proximoContato <= hoje && !['fechado', 'perdido'].includes(c.etapa));
   const contas = lancs.filter((l) => !l.pago && (l.vencimento ?? l.data) <= addDays(hoje, 7)).sort((a, b) => (a.vencimento ?? a.data).localeCompare(b.vencimento ?? b.data));
@@ -112,6 +114,7 @@ export default function Inicio() {
             : 'Nada pendente para hoje. Bom momento para planejar.'}
         </p>
         <div className="hero-pills">
+          <a href="#/equipe">Equipe virtual</a>
           <a href="#/tarefas">Tarefas</a>
           <a href="#/postagens">Postagens</a>
           <a href="#/simulador">Simulador</a>
@@ -135,6 +138,20 @@ export default function Inicio() {
             <AlertTriangle size={18} />
             <span>Seus dados ficam só neste aparelho. Faça um backup (leva 10 segundos).</span>
           </a>
+        )}
+
+        {avisos.length > 0 && (
+          <Card title="Sua equipe separou para hoje" actions={<Ver to="equipe">{`Ver ${avisos.length}`}</Ver>}>
+            <div className="list">
+              {avisos.slice(0, 3).map((a) => (
+                <a key={a.id} href={`#/equipe/${a.de}`} className="list-item click" style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <span className="dot" style={{ background: PRIORIDADE_COR[a.prioridade] }} />
+                  <span className="grow">{a.titulo}</span>
+                  <Badge>{funcionario(a.de).nome}</Badge>
+                </a>
+              ))}
+            </div>
+          </Card>
         )}
 
         <InspiracaoDoDia />

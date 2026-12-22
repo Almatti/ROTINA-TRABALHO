@@ -1,4 +1,4 @@
-import type { Area, EtapaFunil, FormatoPost, Prioridade, StatusPost, TaskStatus } from '../data/types';
+import type { Area, EtapaFunil, FormatoPost, Prioridade, StatusPost, TaskStatus, TipoServico } from '../data/types';
 
 export const AREAS: Record<Area, { label: string; cor: string }> = {
   marketing: { label: 'Marketing', cor: '#6c4fd8' },
@@ -146,3 +146,17 @@ export const CHECKLIST_CONTADOR = [
 ];
 
 export const PILARES_PADRAO = ['Produto', 'Bastidores', 'Eventos', 'Educativo', 'Prova social', 'Oferta', 'Datas comemorativas'];
+
+export const TIPOS_SERVICO: Record<TipoServico, string> = {
+  entrega: 'Entrega',
+  recolha: 'Recolher barris',
+  instalacao: 'Instalação',
+  assepsia: 'Assepsia (limpeza)',
+  manutencao: 'Manutenção',
+  visita: 'Visita',
+};
+
+export const CATEGORIAS_DOCUMENTO = ['Empresa', 'Licenças', 'Veículo', 'Contratos', 'Fiscal', 'Seguro', 'Outros'];
+
+/** Link para o cliente avaliar a JK no Google. */
+export const LINK_AVALIACAO = 'https://g.page/r/CaD92qTla_VkEAI/review';

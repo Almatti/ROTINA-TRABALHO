@@ -601,3 +601,25 @@ tr.click:hover td, .list-item.click:hover { background: var(--primary-soft); }
 @media (max-width: 640px) { .areas-treino { grid-template-columns: 1fr 1fr; } }
 .lista-treino { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
 .dl dd .lista-treino { margin: 0; }
+
+/* ---------- Equipe virtual ---------- */
+.func-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.func-card { display: flex; align-items: center; gap: 12px; padding: 14px; color: inherit; text-decoration: none; }
+.func-card:hover { border-color: var(--primary); }
+.func-card b, .func-card small { display: block; }
+.func-card small { line-height: 1.3; }
+.func-card.folga { opacity: .6; }
+.func-card > svg { color: var(--muted); flex-shrink: 0; }
+.func-avatar { display: inline-grid; place-items: center; border-radius: 50%; color: #fff; flex-shrink: 0; }
+.func-topo .grow { min-width: 200px; }
+.avisos { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.aviso { display: flex; flex-direction: column; gap: 10px; border-left: 4px solid; }
+.aviso h3 { font-size: 1rem; }
+.aviso-decidir { border-top: 1px solid var(--border); padding-top: 8px; gap: 0; }
+.linha-btn { background: none; border: none; text-align: left; font: inherit; color: inherit; width: 100%; padding: 0; }
+.list-item.linha-btn { padding: 10px 4px; border-bottom: 1px solid var(--border); }
+.list-item.linha-btn:last-child { border-bottom: none; }
+@media (max-width: 900px) {
+  .equipe-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .equipe-stats > :last-child { grid-column: 1 / -1; }
+}
