@@ -14,6 +14,8 @@ export function defaultConfig(): Config {
     atividadeMei: 'comercio',
     dasPagos: [],
     checklistContador: {},
+    metaFaturamentoMes: 0,
+    equipeFolga: [],
     perfilInsta: {
       nome: 'JK CHOPP',
       usuario: 'jkchopp',

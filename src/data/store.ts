@@ -12,6 +12,7 @@ const COLS: CollectionName[] = [
   'projetos', 'tarefas', 'eventos', 'postagens', 'rotinas', 'focos', 'contatos', 'orcamentos',
   'ferramentas', 'metricas', 'metasMetricas', 'prompts', 'favoritos', 'referencias', 'notas',
   'lancamentos', 'produtos', 'leads', 'briefings',
+  'estoque', 'barris', 'servicos', 'documentos', 'decisoesEquipe',
 ];
 
 type State = Collections & { config: Config };

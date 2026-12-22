@@ -322,6 +322,70 @@ export interface Briefing extends Base {
   anexos: FileRef[];
 }
 
+// ---------- Equipe virtual ----------
+export type FuncionarioId = 'gerente' | 'comercial' | 'financeiro' | 'marketing' | 'estoque' | 'rotas' | 'administrativo';
+
+export interface ItemEstoque extends Base {
+  nome: string;
+  tipo: 'chopp' | 'insumo';
+  unidade: string;
+  qtd: number;
+  minimo: number;
+  validade?: string; // a menor validade entre os barris
+  contadoEm?: string; // vazio = ainda não foi contado
+}
+
+/** Barris (e equipamentos) que estão com o cliente. */
+export interface BarrilFora extends Base {
+  clienteNome: string;
+  telefone: string;
+  qtd: number;
+  descricao: string;
+  saiuEm: string;
+  voltaEm?: string;
+  devolvidoEm?: string;
+}
+
+export type TipoServico = 'entrega' | 'recolha' | 'instalacao' | 'assepsia' | 'manutencao' | 'visita';
+
+export interface Servico extends Base {
+  tipo: TipoServico;
+  clienteNome: string;
+  telefone: string;
+  endereco: string;
+  cidade: string;
+  data: string;
+  hora?: string;
+  detalhes: string;
+  responsavel: string;
+  barris: number; // quantos barris ficam com o cliente (entrega)
+  repetirDias: number; // 0 = não repete (usado na assepsia)
+  status: 'agendado' | 'confirmado' | 'feito' | 'cancelado';
+  feitoEm?: string;
+  orcamentoId?: string;
+  barrilId?: string; // recolha ligada a barris na rua
+  baixado?: boolean; // já saiu do estoque
+}
+
+export interface Documento extends Base {
+  nome: string;
+  categoria: string;
+  vencimento?: string;
+  semVencimento: boolean;
+  arquivo?: FileRef;
+  notas: string;
+}
+
+/** O que a pessoa decidiu sobre um aviso da equipe. O aviso fica escondido até a data `ate`. */
+export interface DecisaoEquipe extends Base {
+  avisoId: string;
+  funcionario: FuncionarioId;
+  titulo: string;
+  decisao: 'feito' | 'adiado' | 'dispensado';
+  em: string;
+  ate: string;
+}
+
 export interface Config {
   id: string;
   nomeUsuaria: string;
@@ -336,6 +400,8 @@ export interface Config {
   ultimoBackup?: string;
   dasPagos: string[]; // yyyy-mm
   checklistContador: Record<string, string[]>; // yyyy-mm -> ids de itens feitos
+  metaFaturamentoMes: number; // R$ (0 = sem meta)
+  equipeFolga: FuncionarioId[]; // funcionários virtuais desligados
   perfilInsta: { nome: string; usuario: string; bio: string; link: string; foto?: FileRef; seguidores: string; seguindo: string };
 }
 
@@ -359,6 +425,11 @@ export interface Collections {
   produtos: Produto[];
   leads: Lead[];
   briefings: Briefing[];
+  estoque: ItemEstoque[];
+  barris: BarrilFora[];
+  servicos: Servico[];
+  documentos: Documento[];
+  decisoesEquipe: DecisaoEquipe[];
 }
 
 export type CollectionName = keyof Collections;

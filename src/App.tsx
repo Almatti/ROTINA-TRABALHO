@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Home, CheckSquare, FolderKanban, CalendarDays, Repeat, Megaphone, Instagram, Users, BarChart3,
-  BookMarked, StickyNote, Target, ClipboardList, Calculator, FileText, Wrench, Settings, Menu, Plus, X,
+  BookMarked, StickyNote, Target, ClipboardList, Calculator, FileText, Wrench, Settings, Menu, Plus, X, UsersRound,
 } from 'lucide-react';
 import { useConfig } from './data/store';
 import { ThemeToggle, ToastHost } from './components/ui';
@@ -24,10 +24,12 @@ import Ferramentas from './pages/Ferramentas';
 import Config from './pages/Config';
 import Leads from './pages/Leads';
 import BriefingPage from './pages/Briefing';
+import Equipe from './pages/Equipe';
+import Funcionario from './pages/Funcionario';
 
 type NavItem = { path: string; label: string; icon: ReactNode };
 const NAV: { grupo: string; itens: NavItem[] }[] = [
-  { grupo: '', itens: [{ path: 'inicio', label: 'Início', icon: <Home size={18} /> }] },
+  { grupo: '', itens: [{ path: 'inicio', label: 'Início', icon: <Home size={18} /> }, { path: 'equipe', label: 'Equipe virtual', icon: <UsersRound size={18} /> }] },
   {
     grupo: 'Organizar',
     itens: [
@@ -87,7 +89,7 @@ export default function App() {
   const cfg = useConfig();
   const [menu, setMenu] = useState(false);
   const [quick, setQuick] = useState(false);
-  const [section, param] = route.split('/');
+  const [section, param, aba] = route.split('/');
 
   useEffect(() => {
     const root = document.documentElement;
@@ -116,6 +118,7 @@ export default function App() {
     case 'config': page = <Config />; break;
     case 'leads': page = <Leads />; break;
     case 'briefing': page = <BriefingPage id={param} />; break;
+    case 'equipe': page = param ? <Funcionario key={param} id={param} aba={aba} /> : <Equipe />; break;
     default: page = <Inicio />;
   }
 

@@ -8,6 +8,7 @@ Feito em React + Vite + TypeScript. Funciona no computador e no celular (pode se
 | Seção | Para que serve |
 | --- | --- |
 | Início | Resumo do dia: tarefas, rotina, compromissos, postagens, contas e alertas |
+| Equipe virtual | 7 funcionários por setor (gerente, comercial, financeiro, marketing, estoque, rotas e administrativo). Leem os dados do painel, avisam e deixam mensagem ou ação pronta. Regras em `src/lib/equipe.ts`; nada é enviado sem a pessoa |
 | Tarefas | Lista, "hoje e próximas" e quadro (Kanban) com subtarefas, comentários, anexos, prioridade e etiquetas |
 | Projetos | Metas, etapas, checklist, tarefas, branding (paleta, fontes, elementos, fotos), aprovações/aceites, arquivos, links e comentários |
 | Agenda | Calendário único com compromissos, prazos, postagens, etapas e contas |
